@@ -55,6 +55,22 @@ export async function createRoom(t, { arena, role, name }) {
   return code;
 }
 
+/** A one-player room: you take `role`, the AI takes the other seat. */
+export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal' }) {
+  const code = newCode();
+  const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
+  const botRole = seat === 'runner' ? 'chaser' : 'runner';
+  await t.create(code, {
+    code,
+    arena,
+    status: 'lobby',
+    hostId: clientId(),
+    solo: { botRole, difficulty },
+    seats: { [seat]: { id: clientId(), name }, [botRole]: { id: 'bot', name: difficulty === 'hard' ? 'Sneaky AI' : 'AI' } },
+  });
+  return code;
+}
+
 /** Take the free seat. Returns the seat you hold, or null if the room is full. */
 export async function joinRoom(t, code, name) {
   const me = clientId();
@@ -130,6 +146,7 @@ export async function rematch(t, code) {
   await t.transact(code, (r) => {
     if (r.status !== 'over') return undefined;
     r.seats = { runner: r.seats?.chaser || null, chaser: r.seats?.runner || null };
+    if (r.solo) r.solo = { ...r.solo, botRole: r.solo.botRole === 'runner' ? 'chaser' : 'runner' };
     r.status = 'lobby';
     r.state = null;
     r.actions = null;

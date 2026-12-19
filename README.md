@@ -31,6 +31,12 @@ At the end you both get a replay of the whole chase on a map.
 
 All the numbers above are in [`src/engine/rules.js`](src/engine/rules.js), so balancing after a playtest is a one-file change.
 
+## Solo play against the AI
+
+On the home screen, pick an arena and a role, then choose **Solo vs AI** or **Solo vs sneaky AI**. Solo games run entirely in your browser, so they work without Firebase (Street View still needs your Maps key, or you'll play on the practice grid).
+
+The AI only knows what its role is allowed to know: what it sees, hears and gets tipped off about. The exception is the *sneaky* AI Chaser, which has a hunch where the escape point is and lies in wait near it. The AI code is in [`src/engine/bot.js`](src/engine/bot.js).
+
 ## Quick start (no setup, practice mode)
 
 You need Node.js 20.19 or newer.
