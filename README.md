@@ -40,7 +40,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. With nothing configured, the game runs in **practice mode**: a made-up street grid instead of Street View, and rooms that live in your browser, so open the invite link in a second tab of the same browser to play the other side. That's enough to try the rules, but for the real thing set up the two services below.
+Open http://localhost:5180. With nothing configured, the game runs in **practice mode**: a made-up street grid instead of Street View, and rooms that live in your browser, so open the invite link in a second tab of the same browser to play the other side. That's enough to try the rules, but for the real thing set up the two services below.
 
 ## Setup
 
@@ -59,7 +59,7 @@ Then fill it in as you go through the steps below, and restart `npm run dev`.
 3. Under **APIs & Services → Library**, enable the **Maps JavaScript API**.
 4. Under **APIs & Services → Credentials**, choose **Create credentials → API key**.
 5. Restrict the key:
-   - **Application restrictions → Websites**: add `http://localhost:5173/*` now, and your deployed address later (for example `https://your-project.web.app/*`).
+   - **Application restrictions → Websites**: add `http://localhost:5180/*` now, and your deployed address later (for example `https://your-project.web.app/*`).
    - **API restrictions**: *Maps JavaScript API* only.
 6. Cap the spend:
    - **APIs & Services → Maps JavaScript API → Quotas**: lower the per-day request limit (500 a day is plenty for playtesting).
@@ -89,7 +89,7 @@ The Firebase web config isn't a secret either: it identifies the project, and th
 
 ### Testing on your phone while developing
 
-Run `npm run dev -- --host` and open the "Network" address it prints on your phone (same Wi‑Fi). Add that address (for example `http://192.168.1.20:5173/*`) to the Maps key's website restrictions first.
+Run `npm run dev -- --host` and open the "Network" address it prints on your phone (same Wi‑Fi). Add that address (for example `http://192.168.1.20:5180/*`) to the Maps key's website restrictions first.
 
 Two flags help when testing: add `?practice` to use the practice grid even with a Maps key, or `?local` to use in-browser rooms even with Firebase set up.
 
