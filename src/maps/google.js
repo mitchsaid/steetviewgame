@@ -70,7 +70,7 @@ export async function googleWorld(key) {
   }
 
   function createView(el) {
-    const pano = new maps.StreetViewPanorama(el, {
+    const pano = new maps.StreetViewPanorama(host(el), {
       // Players only move through the game's own controls.
       linksControl: false,
       clickToGo: false,
@@ -100,6 +100,19 @@ export async function googleWorld(key) {
     };
   }
 
+  // Google rewrites its container's inline styles (position: relative, overflow) and
+  // stacks its own layers with z-index. Give it a fresh inner box so our layout
+  // (position: absolute overlays, the round mini-map) is never touched.
+  function host(el) {
+    el.innerHTML = '';
+    const inner = document.createElement('div');
+    inner.className = 'gm-host';
+    inner.style.width = '100%';
+    inner.style.height = '100%';
+    el.appendChild(inner);
+    return inner;
+  }
+
   function mapOpts(extra) {
     return {
       disableDefaultUI: true,
@@ -112,7 +125,7 @@ export async function googleWorld(key) {
   }
 
   function createMiniMap(el) {
-    const map = new maps.Map(el, mapOpts({ zoom: 17, gestureHandling: 'none', keyboardShortcuts: false }));
+    const map = new maps.Map(host(el), mapOpts({ zoom: 17, gestureHandling: 'none', keyboardShortcuts: false }));
     let overlays = [];
     return {
       render({ centre, heading, items }) {
@@ -132,7 +145,7 @@ export async function googleWorld(key) {
   }
 
   function createReplayMap(el, history, escape) {
-    const map = new maps.Map(el, mapOpts({ zoom: 17 }));
+    const map = new maps.Map(host(el), mapOpts({ zoom: 17 }));
     const bounds = new maps.LatLngBounds();
     history.forEach((h) => {
       bounds.extend(h.runner);
@@ -158,7 +171,7 @@ export async function googleWorld(key) {
   }
 
   function createPicker(el, centre, onPick) {
-    const map = new maps.Map(el, mapOpts({ zoom: 15, center: centre, disableDefaultUI: false, streetViewControl: false, mapTypeControl: false }));
+    const map = new maps.Map(host(el), mapOpts({ zoom: 15, center: centre, disableDefaultUI: false, streetViewControl: false, mapTypeControl: false }));
     const layer = new maps.StreetViewCoverageLayer();
     layer.setMap(map);
     let pin = null;
@@ -171,13 +184,44 @@ export async function googleWorld(key) {
     return { setCentre: (c) => map.setCenter(c) };
   }
 
-  function marker(map, pos, { kind, heading }) {
-    const style = MARKER_COLORS[kind] || MARKER_COLORS.me;
-    const icon =
-      kind === 'me' && typeof heading === 'number'
-        ? { path: maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 6, rotation: heading, fillColor: style.color, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 }
-        : { path: maps.SymbolPath.CIRCLE, scale: style.size, fillColor: style.color, fillOpacity: style.opacity, strokeColor: '#fff', strokeWeight: 2 };
-    return new maps.Marker({ map, position: pos, icon, clickable: false, label: style.label ? { text: style.label, color: '#fff', fontSize: '11px', fontWeight: '700' } : undefined });
+  // Map dots drawn as small HTML overlays. This avoids google.maps.Marker (deprecated)
+  // and AdvancedMarkerElement (which needs a cloud Map ID you'd have to create).
+  class Dot extends maps.OverlayView {
+    constructor(map, pos, { kind, heading }) {
+      super();
+      const style = MARKER_COLORS[kind] || MARKER_COLORS.me;
+      this.pos = pos;
+      this.el = document.createElement('div');
+      this.el.className = `map-dot ${kind}`;
+      if (kind === 'me' && typeof heading === 'number') {
+        this.el.innerHTML = `<div class="map-arrow" style="transform:rotate(${heading}deg);border-bottom-color:${style.color}"></div>`;
+      } else {
+        const d = style.size * 2;
+        Object.assign(this.el.style, { width: `${d}px`, height: `${d}px`, background: style.color, opacity: style.opacity });
+        this.el.textContent = style.label || '';
+      }
+      this.setMap(map);
+    }
+    onAdd() {
+      this.getPanes().overlayMouseTarget.appendChild(this.el);
+    }
+    draw() {
+      const p = this.getProjection()?.fromLatLngToDivPixel(new maps.LatLng(this.pos));
+      if (!p) return;
+      this.el.style.left = `${p.x}px`;
+      this.el.style.top = `${p.y}px`;
+    }
+    onRemove() {
+      this.el.remove();
+    }
+    setPosition(pos) {
+      this.pos = pos;
+      this.draw();
+    }
+  }
+
+  function marker(map, pos, opts) {
+    return new Dot(map, pos, opts);
   }
 
   return { kind: 'google', node, snap, createView, createMiniMap, createReplayMap, createPicker };
