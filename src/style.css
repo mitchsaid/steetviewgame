@@ -160,3 +160,7 @@ input { font: inherit; }
 .toast.out { opacity: 0; }
 .fatal { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; z-index: 100; padding: 20px; }
 .fatal > div { background: var(--card); padding: 20px; border-radius: 16px; max-width: 440px; border: 2px solid var(--hot); }
+.solo { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
+.solo p { margin: 0 0 10px; color: var(--muted); }
+.solo-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 6px; }
+.solo-buttons .ghost { padding: 12px 18px; font-weight: 700; }

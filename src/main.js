@@ -1,7 +1,8 @@
 import { config, usePractice, useLocalRooms } from './config.js';
 import { ARENAS, arenaById } from './arenas.js';
 import { firebaseTransport, localTransport } from './net/transport.js';
-import { createRoom, joinRoom, seatOf, normalizeRoom, startGame, clientId } from './net/room.js';
+import { createRoom, joinRoom, seatOf, normalizeRoom, startGame, clientId, createSoloRoom, submitAction } from './net/room.js';
+import { chooseAction } from './engine/bot.js';
 import { googleWorld } from './maps/google.js';
 import { practiceWorld } from './maps/practice.js';
 import { GameScreen } from './ui/game.js';
@@ -9,7 +10,9 @@ import { $, esc, html, mount, toast } from './ui/dom.js';
 import { RULES } from './engine/rules.js';
 
 const app = $('#app');
-let transport;
+let onlineTransport; // Firebase, or localStorage when Firebase isn't set up
+let soloTransport; // solo games never need a server
+let transport; // whichever one the current room uses
 let googleWorldPromise = null;
 const practiceWorlds = new Map();
 
@@ -77,6 +80,14 @@ function renderHome() {
         </div>
 
         <button id="create" class="primary big">Create game</button>
+        <div class="solo">
+          <p>No one to play with? Try it against the computer, using the arena and role above.</p>
+          <div class="solo-buttons">
+            <button class="ghost" data-solo="normal">🤖 Solo vs AI</button>
+            <button class="ghost" data-solo="hard">😈 Solo vs sneaky AI</button>
+          </div>
+          <small class="muted">The sneaky AI Chaser has a hunch where the exit is.</small>
+        </div>
       </section>
       <section class="rules card">
         <h3>How it works</h3>
@@ -113,21 +124,27 @@ function renderHome() {
       role = b.dataset.role;
     }),
   );
-  $('#create').addEventListener('click', async (e) => {
-    const name = $('#name').value.trim() || 'Player 1';
-    localStorage.setItem('sc:name', name);
-    let arena;
+  function chosenArena() {
     if (arenaId === 'custom') {
       if (!custom && !usePractice) return toast('Click the map to drop a pin first.');
       const c = custom || ARENAS[2];
-      arena = { id: 'custom', name: 'Your neighbourhood', place: 'Custom pin', lat: c.lat, lng: c.lng };
-    } else {
-      const a = arenaById(arenaId);
-      arena = { id: a.id, name: a.name, place: a.place, lat: a.lat, lng: a.lng };
+      return { id: 'custom', name: 'Your neighbourhood', place: 'Custom pin', lat: c.lat, lng: c.lng };
     }
+    const a = arenaById(arenaId);
+    return { id: a.id, name: a.name, place: a.place, lat: a.lat, lng: a.lng };
+  }
+  function playerName(fallback) {
+    const name = $('#name').value.trim() || fallback;
+    localStorage.setItem('sc:name', name);
+    return name;
+  }
+  $('#create').addEventListener('click', async (e) => {
+    const arena = chosenArena();
+    if (!arena) return;
+    const name = playerName('Player 1');
     e.target.disabled = true;
     try {
-      const code = await createRoom(transport, { arena, role, name });
+      const code = await createRoom(onlineTransport, { arena, role, name });
       history.pushState({}, '', `?room=${code}${keepFlags()}`);
       enterRoom(code);
     } catch (err) {
@@ -135,6 +152,16 @@ function renderHome() {
       showError(`Couldn't create the room: ${err.message}`);
     }
   });
+  app.querySelectorAll('[data-solo]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const arena = chosenArena();
+      if (!arena) return;
+      const name = playerName('You');
+      const code = await createSoloRoom(soloTransport, { arena, role, name, difficulty: b.dataset.solo });
+      history.pushState({}, '', `?room=${code}&solo${keepFlags()}`);
+      enterRoom(code, { solo: true });
+    }),
+  );
 }
 
 function keepFlags() {
@@ -159,7 +186,8 @@ async function guessHome() {
 let unwatch = null;
 let game = null;
 
-function enterRoom(code) {
+function enterRoom(code, { solo = false } = {}) {
+  transport = solo ? soloTransport : onlineTransport;
   unwatch?.();
   game?.destroy();
   game = null;
@@ -178,6 +206,7 @@ function enterRoom(code) {
     if (room.status === 'lobby') {
       game?.destroy();
       game = null;
+      if (room.solo) return startSolo(code, room);
       return renderLobby(code, room, seat);
     }
     if (!game) {
@@ -186,6 +215,7 @@ function enterRoom(code) {
       if (!game) game = new GameScreen(app, { transport, code, role: seat, world, onNewGame: goHome });
     }
     game.update(room);
+    if (room.solo) driveBot(code, room);
   });
 }
 
@@ -272,6 +302,46 @@ function renderLobby(code, room, seat) {
   });
 }
 
+// ---------- Solo play ----------
+
+let soloStarting = false;
+async function startSolo(code, room) {
+  if (soloStarting) return;
+  soloStarting = true;
+  mount(app, `<div class="center-msg">Finding start points in ${esc(room.arena.name)}…</div>`);
+  try {
+    await startGame(transport, code, room, await worldFor(room.arena));
+  } catch (err) {
+    mount(app, `<main class="home"><section class="card"><p class="big-line">${esc(err.message)}</p><button class="primary" id="home">Back</button></section></main>`);
+    $('#home').addEventListener('click', goHome);
+  } finally {
+    soloStarting = false;
+  }
+}
+
+// The AI keeps a little memory per game (keyed by the game's seed).
+const botMemory = new Map();
+const botThinking = new Set();
+function driveBot(code, room) {
+  const state = room.state;
+  const botRole = room.solo.botRole;
+  if (room.status !== 'playing' || !state || state.status !== 'playing') return;
+  const key = `${code}:${state.seed}:${botRole}`;
+  const turnKey = `${key}:${state.turn}`;
+  if (room.actions?.[`t${state.turn}`]?.[botRole] || botThinking.has(turnKey)) return;
+  if (!botMemory.has(key)) {
+    const memory = { centre: { lat: room.arena.lat, lng: room.arena.lng } };
+    if (room.solo.difficulty === 'hard' && botRole === 'chaser') memory.escapeHunch = state.escape;
+    botMemory.set(key, memory);
+  }
+  botThinking.add(turnKey);
+  const action = chooseAction(state, botRole, botMemory.get(key));
+  // A short pause so it feels like someone is thinking.
+  setTimeout(() => {
+    submitAction(transport, code, state.turn, botRole, action).finally(() => botThinking.delete(turnKey));
+  }, 500 + Math.random() * 900);
+}
+
 function renderMissing() {
   mount(app, `<main class="home"><section class="card"><p class="big-line">That game doesn't exist (or it expired).</p><button class="primary" id="home">Start a new game</button></section></main>`);
   $('#home').addEventListener('click', goHome);
@@ -301,13 +371,14 @@ function showError(msg) {
 
 function route() {
   const code = new URLSearchParams(location.search).get('room');
-  if (code) enterRoom(code.toUpperCase());
+  if (code) enterRoom(code.toUpperCase(), { solo: new URLSearchParams(location.search).has('solo') });
   else renderHome();
 }
 
 async function boot() {
   try {
-    transport = useLocalRooms ? localTransport() : await firebaseTransport(config.firebase);
+    soloTransport = localTransport();
+    onlineTransport = useLocalRooms ? soloTransport : await firebaseTransport(config.firebase);
   } catch (e) {
     return showError(`Couldn't connect to Firebase: ${e.message}`);
   }

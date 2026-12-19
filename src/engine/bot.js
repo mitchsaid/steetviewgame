@@ -1,0 +1,127 @@
+// A simple AI opponent for solo play. It plays fair: it only uses what viewFor()
+// tells its role (no peeking at hidden positions), plus a little memory of its own.
+//
+// chooseAction(state, role, memory, rand) -> action
+//   memory: a plain object the caller keeps between turns for this bot.
+//           Set memory.centre to the arena centre so the Chaser knows where to patrol.
+//           Set memory.escapeHunch to the escape point for a harder Chaser that
+//           (unfairly) knows roughly where the Runner is heading.
+//   rand:   () => number in [0, 1)
+
+import { viewFor, inLine } from './engine.js';
+import { RULES } from './rules.js';
+import { angleDiff, bearing, distance, normalizeHeading } from './geo.js';
+
+const REL = { ahead: 0, right: 90, behind: 180, left: -90 };
+
+export function chooseAction(state, role, memory = {}, rand = Math.random) {
+  const v = viewFor(state, role);
+  const me = v.me;
+  memory.visits ??= {};
+  memory.visits[me.pano] = (memory.visits[me.pano] || 0) + 1;
+  const links = me.links || [];
+  const act = role === 'chaser' ? chaserPlan(v, memory, rand) : runnerPlan(v, memory, rand);
+  memory.prev = me.pano;
+  if (act.kind === 'move' && !links.some((l) => l.pano === act.to)) return { kind: 'wait', facing: me.facing };
+  return act;
+}
+
+// ---------- Chaser ----------
+
+function chaserPlan(v, memory, rand) {
+  const me = v.me;
+  if (v.opponent) {
+    memory.target = { lat: v.opponent.lat, lng: v.opponent.lng, turn: v.turn };
+    const d = v.opponent.distance;
+    // In reach: usually grab, sometimes step in to cover a Runner who steps towards us.
+    if (d <= RULES.tagRange && inLine(me, v.opponent) && rand() < 0.75) {
+      return { kind: 'tag', facing: Math.round(bearing(me, v.opponent)) };
+    }
+    // Close but not in reach: sometimes wait and ambush, otherwise close in.
+    if (d <= RULES.tagRange * 1.8 && rand() < 0.25) return { kind: 'wait', facing: Math.round(bearing(me, v.opponent)) };
+    return stepToward(me, bearing(me, v.opponent), memory, rand, 0.1);
+  }
+  if (v.heard) {
+    const h = normalizeHeading(me.facing + REL[v.heard.dir]);
+    // Footsteps close by: stand still facing them about a third of the time (ambush).
+    if (rand() < 0.3) return { kind: 'wait', facing: Math.round(h) };
+    return stepToward(me, h, memory, rand, 0.15);
+  }
+  // Hard bot: it has a hunch where the exit is, and waits near it in ambush.
+  if (memory.escapeHunch) {
+    const d = distance(me, memory.escapeHunch);
+    if (d > 10) return stepToward(me, bearing(me, memory.escapeHunch), memory, rand, 0.15);
+    return rand() < 0.6 ? { kind: 'wait', facing: Math.round(normalizeHeading(me.facing + (rand() < 0.5 ? 90 : -90) * Math.floor(rand() * 3))) } : wander(me, memory, rand);
+  }
+  // Best clue: a fresh sighting, then the latest tip-off.
+  const clue = freshest(
+    v.lastSeen && { ...v.lastSeen, turn: v.lastSeen.turn },
+    v.ping && { ...v.ping, turn: v.ping.turn },
+    memory.target,
+  );
+  if (clue && distance(me, clue) > 12 && v.turn - clue.turn < 8) {
+    return stepToward(me, bearing(me, clue), memory, rand, 0.2);
+  }
+  // No clues yet: patrol the middle of the arena, where routes tend to cross.
+  if (memory.centre && distance(me, memory.centre) > 40) return stepToward(me, bearing(me, memory.centre), memory, rand, 0.3);
+  return wander(me, memory, rand);
+}
+
+// ---------- Runner ----------
+
+function runnerPlan(v, memory, rand) {
+  const me = v.me;
+  const toEscape = bearing(me, v.escape);
+  // Threat: where the Chaser is (or seems to be).
+  let threat = null;
+  if (v.opponent) threat = bearing(me, v.opponent);
+  else if (v.heard) threat = normalizeHeading(me.facing + REL[v.heard.dir]);
+
+  if (threat !== null && v.opponent && v.opponent.distance <= RULES.tagRange * 1.5 && !(me.links || []).length) {
+    return { kind: 'wait', facing: Math.round(threat) };
+  }
+  const links = me.links || [];
+  if (!links.length) return { kind: 'wait', facing: Math.round(toEscape) };
+  const scored = links.map((l) => {
+    let s = -Math.abs(angleDiff(l.heading, toEscape)) / 180; // head for the exit
+    if (threat !== null) {
+      const towardThreat = 1 - Math.abs(angleDiff(l.heading, threat)) / 180; // 1 = straight at them
+      s -= towardThreat * (v.opponent ? 1.6 : 0.8);
+    }
+    s -= (memory.visits[l.pano] || 0) * 0.35; // don't pace up and down
+    if (l.pano === memory.prev) s -= 0.3;
+    s += rand() * 0.25; // a little unpredictability
+    return { l, s };
+  });
+  scored.sort((a, b) => b.s - a.s);
+  return { kind: 'move', to: scored[0].l.pano };
+}
+
+// ---------- helpers ----------
+
+function stepToward(me, heading, memory, rand, noise) {
+  const links = me.links || [];
+  if (!links.length) return { kind: 'wait', facing: Math.round(heading) };
+  const scored = links.map((l) => ({
+    l,
+    s: -Math.abs(angleDiff(l.heading, heading)) / 180 - (memory.visits[l.pano] || 0) * 0.1 + rand() * noise,
+  }));
+  scored.sort((a, b) => b.s - a.s);
+  return { kind: 'move', to: scored[0].l.pano };
+}
+
+function wander(me, memory, rand) {
+  const links = me.links || [];
+  if (!links.length) return { kind: 'wait', facing: Math.round(normalizeHeading(me.facing + 180)) };
+  // Keep going roughly straight, prefer places not yet visited.
+  const scored = links.map((l) => ({
+    l,
+    s: -Math.abs(angleDiff(l.heading, me.facing)) / 180 - (memory.visits[l.pano] || 0) * 0.5 + rand() * 0.6,
+  }));
+  scored.sort((a, b) => b.s - a.s);
+  return { kind: 'move', to: scored[0].l.pano };
+}
+
+function freshest(...clues) {
+  return clues.filter(Boolean).sort((a, b) => b.turn - a.turn)[0] || null;
+}
