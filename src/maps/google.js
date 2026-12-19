@@ -71,8 +71,9 @@ export async function googleWorld(key) {
 
   function createView(el) {
     const pano = new maps.StreetViewPanorama(host(el), {
-      // Players only move through the game's own controls.
-      linksControl: false,
+      // Street View's own arrows are how you pick a move. Clicking the ground is off,
+      // so you can only step along real links.
+      linksControl: true,
       clickToGo: false,
       disableDefaultUI: true,
       showRoadLabels: false,
@@ -83,8 +84,20 @@ export async function googleWorld(key) {
       scrollwheel: true,
       visible: true,
     });
+    let expected = null; // the pano the game wants on screen
+    const navListeners = [];
+    pano.addListener('pano_changed', () => {
+      const id = pano.getPano();
+      if (!id || id === expected) return;
+      // The player clicked an arrow. Ask the game whether that's a legal move.
+      const ok = navListeners.some((cb) => cb(id));
+      if (ok) expected = id;
+      else pano.setPano(expected);
+    });
     return {
+      arrows: true,
       show(n, heading) {
+        expected = n.pano;
         if (pano.getPano() !== n.pano) pano.setPano(n.pano);
         pano.setPov({ heading, pitch: 0 });
         pano.setZoom(1);
@@ -96,6 +109,10 @@ export async function googleWorld(key) {
       onPov(cb) {
         pano.addListener('pov_changed', cb);
         pano.addListener('zoom_changed', cb);
+      },
+      // cb(panoId) -> true to accept the step, false to snap back.
+      onNavigate(cb) {
+        navListeners.push(cb);
       },
     };
   }

@@ -41,6 +41,8 @@ export class GameScreen {
     this.view = this.world.createView($('#pano', this.root));
     this.mini = this.world.createMiniMap($('#minimap', this.root));
     this.view.onPov(() => this.onPov());
+    // Street View's own arrows: clicking one locks in that step.
+    this.view.onNavigate?.((pano) => this.onArrow(pano));
     this.onResize = () => this.paintSprite();
     window.addEventListener('resize', this.onResize);
   }
@@ -61,7 +63,8 @@ export class GameScreen {
       const first = this.shownTurn === null;
       this.shownTurn = state.turn;
       this.selected = null;
-      this.view.show(v.me, v.me.facing);
+      // If you can see them, turn to face them so you actually spot them on screen.
+      this.view.show(v.me, v.opponent ? v.opponent.bearing : v.me.facing);
       if (state.status === 'over') {
         this.endShown = true;
         this.showReveal(v.events, () => this.showEnd(state));
@@ -128,7 +131,8 @@ export class GameScreen {
     if (locked) {
       el.innerHTML = `<div class="locked">✓ ${describe(locked, v.me)} <button class="ghost" id="change">Change</button></div>`;
       $('#change', el).onclick = () => {
-        this.selected = locked;
+        this.selected = this.view.arrows && locked.kind === 'move' ? null : locked;
+        if (this.view.arrows && locked.kind === 'move') this.view.show(v.me, this.view.getPov().heading); // step back
         submitAction(this.transport, this.code, this.room.state.turn, this.role, null);
       };
       return;
@@ -138,15 +142,18 @@ export class GameScreen {
       .map((l) => ({ ...l, rel: angleDiff(pov.heading, l.heading) }))
       .sort((a, b) => a.rel - b.rel);
     const sel = this.selected;
-    el.innerHTML = html`
-      <div class="move-row">
+    const moveRow = this.view.arrows
+      ? `<div class="hint">${v.me.links.length ? 'Tap an arrow on the street to walk that way, or:' : 'Dead end: no streets lead on from here.'}</div>`
+      : `<div class="move-row">
         ${moves
           .map(
             (l) => `<button class="move ${sel?.kind === 'move' && sel.to === l.pano ? 'on' : ''}" data-pano="${esc(l.pano)}" title="Walk ${compassName(l.heading)}">
               <span class="arrow" style="transform:rotate(${l.rel}deg)">↑</span><small>${compassName(l.heading)}</small></button>`,
           )
           .join('') || '<span class="muted">Dead end: no streets lead on from here.</span>'}
-      </div>
+      </div>`;
+    el.innerHTML = html`
+      ${moveRow}
       <div class="act-row">
         <button class="act ${sel?.kind === 'wait' ? 'on' : ''}" id="wait">⏸ Wait<small>facing ${compassName(pov.heading)}</small></button>
         ${this.role === 'chaser' ? `<button class="act tag ${sel?.kind === 'tag' ? 'on' : ''}" id="tag">✋ Tag<small>grab within ${RULES.tagRange} m</small></button>` : ''}
@@ -186,7 +193,26 @@ export class GameScreen {
 
   paintSprite() {
     if (!this.v) return;
-    renderSprite($('#sprites', this.root), this.v, this.view.getPov());
+    // While you're previewing your next step, you're not standing where the sprite math assumes.
+    const previewing = this.view.arrows && this.myAction()?.kind === 'move';
+    renderSprite($('#sprites', this.root), previewing ? { ...this.v, opponent: null } : this.v, this.view.getPov());
+  }
+
+  onArrow(pano) {
+    const state = this.room?.state;
+    if (!state || state.status !== 'playing') return false;
+    if (this.myAction()) {
+      toast('You\'ve locked in. Tap Change to pick again.');
+      return false;
+    }
+    const link = this.v.me.links.find((l) => l.pano === pano);
+    if (!link) {
+      toast('You can\'t go that way.');
+      return false;
+    }
+    this.selected = null;
+    submitAction(this.transport, this.code, state.turn, this.role, { kind: 'move', to: link.pano });
+    return true;
   }
 
   renderMiniMap() {
