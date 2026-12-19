@@ -65,6 +65,16 @@ input { font: inherit; }
 /* ---------- Game ---------- */
 .game { position: fixed; inset: 0; overflow: hidden; background: #000; }
 .pano, .sprite-layer, .vignette { position: absolute; inset: 0; }
+/* Each Google view gets its own stacking context so its internal z-indexes can't cover the game UI. */
+.pano, .minimap, .replay, .picker { isolation: isolate; }
+.pano { z-index: 0; }
+.sprite-layer { z-index: 2; }
+.vignette { z-index: 3; }
+.hud, .senses, .minimap, .actions { z-index: 5; }
+.gm-host { position: relative; }
+.map-dot { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid #fff; color: #fff; font: 700 11px system-ui; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); pointer-events: none; }
+.map-dot.me { border: 0; box-shadow: none; }
+.map-arrow { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 20px solid; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
 .sprite-layer { pointer-events: none; }
 .vignette { pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45)); }
 .sprite { position: absolute; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5)); animation: appear 0.4s ease-out; }
