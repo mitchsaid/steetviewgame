@@ -1,0 +1,185 @@
+import { MARKER_COLORS } from '../ui/colors.js';
+
+// Google Maps world: Street View panoramas are the board, their links are the moves.
+// Google's terms don't allow caching imagery, so we only keep link metadata in memory
+// for the current page session, and every view streams live from Google.
+
+let loading = null;
+
+export function loadGoogleMaps(key) {
+  if (window.google?.maps?.StreetViewService) return Promise.resolve(window.google.maps);
+  if (loading) return loading;
+  loading = new Promise((resolve, reject) => {
+    const cb = `__scMapsReady${Date.now()}`;
+    window[cb] = () => resolve(window.google.maps);
+    window.gm_authFailure = () => {
+      document.dispatchEvent(new CustomEvent('maps-auth-failure'));
+    };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=${cb}`;
+    s.async = true;
+    s.onerror = () => reject(new Error('Could not load Google Maps. Check your connection and API key.'));
+    document.head.appendChild(s);
+  });
+  return loading;
+}
+
+export async function googleWorld(key) {
+  const maps = await loadGoogleMaps(key);
+  const sv = new maps.StreetViewService();
+  const cache = new Map();
+
+  const toNode = (data) => {
+    const node = {
+      pano: data.location.pano,
+      lat: data.location.latLng.lat(),
+      lng: data.location.latLng.lng(),
+      links: (data.links || []).filter((l) => l.pano).map((l) => ({ pano: l.pano, heading: Number(l.heading) || 0 })),
+      description: data.location.description || '',
+    };
+    cache.set(node.pano, node);
+    return node;
+  };
+
+  // Prefer Google's own car/trekker imagery: user photospheres have no links to walk along.
+  const sourceOpts = () =>
+    maps.StreetViewSource?.GOOGLE ? { sources: [maps.StreetViewSource.GOOGLE] } : { source: maps.StreetViewSource?.OUTDOOR };
+
+  async function node(pano) {
+    if (cache.has(pano)) return cache.get(pano);
+    try {
+      const { data } = await sv.getPanorama({ pano });
+      return toNode(data);
+    } catch {
+      return null;
+    }
+  }
+
+  async function snap(latLng, radius = 60) {
+    try {
+      const { data } = await sv.getPanorama({
+        location: latLng,
+        radius,
+        preference: maps.StreetViewPreference.NEAREST,
+        ...sourceOpts(),
+      });
+      return toNode(data);
+    } catch {
+      return null;
+    }
+  }
+
+  function createView(el) {
+    const pano = new maps.StreetViewPanorama(el, {
+      // Players only move through the game's own controls.
+      linksControl: false,
+      clickToGo: false,
+      disableDefaultUI: true,
+      showRoadLabels: false,
+      addressControl: false,
+      motionTracking: false,
+      motionTrackingControl: false,
+      disableDoubleClickZoom: true,
+      scrollwheel: true,
+      visible: true,
+    });
+    return {
+      show(n, heading) {
+        if (pano.getPano() !== n.pano) pano.setPano(n.pano);
+        pano.setPov({ heading, pitch: 0 });
+        pano.setZoom(1);
+      },
+      getPov() {
+        const pov = pano.getPov();
+        return { heading: pov.heading, pitch: pov.pitch, zoom: pano.getZoom() ?? 1 };
+      },
+      onPov(cb) {
+        pano.addListener('pov_changed', cb);
+        pano.addListener('zoom_changed', cb);
+      },
+    };
+  }
+
+  function mapOpts(extra) {
+    return {
+      disableDefaultUI: true,
+      clickableIcons: false,
+      gestureHandling: 'greedy',
+      mapTypeId: 'roadmap',
+      styles: [{ featureType: 'poi', stylers: [{ visibility: 'off' }] }],
+      ...extra,
+    };
+  }
+
+  function createMiniMap(el) {
+    const map = new maps.Map(el, mapOpts({ zoom: 17, gestureHandling: 'none', keyboardShortcuts: false }));
+    let overlays = [];
+    return {
+      render({ centre, heading, items }) {
+        overlays.forEach((o) => o.setMap(null));
+        overlays = [];
+        map.setCenter(centre);
+        overlays.push(marker(map, centre, { kind: 'me', heading }));
+        for (const it of items) {
+          if (it.kind === 'ping') {
+            overlays.push(new maps.Circle({ map, center: it, radius: it.radius, strokeColor: '#ff3b6b', strokeWeight: 2, fillColor: '#ff3b6b', fillOpacity: 0.15 }));
+          } else {
+            overlays.push(marker(map, it, it));
+          }
+        }
+      },
+    };
+  }
+
+  function createReplayMap(el, history, escape) {
+    const map = new maps.Map(el, mapOpts({ zoom: 17 }));
+    const bounds = new maps.LatLngBounds();
+    history.forEach((h) => {
+      bounds.extend(h.runner);
+      bounds.extend(h.chaser);
+    });
+    if (escape) bounds.extend(escape);
+    map.fitBounds(bounds, 40);
+    const lines = {
+      runner: new maps.Polyline({ map, path: [], strokeColor: '#ff9f1c', strokeWeight: 5 }),
+      chaser: new maps.Polyline({ map, path: [], strokeColor: '#7b5cff', strokeWeight: 5 }),
+    };
+    if (escape) marker(map, escape, { kind: 'escape' });
+    const dots = { runner: marker(map, history[0].runner, { kind: 'runner' }), chaser: marker(map, history[0].chaser, { kind: 'chaser' }) };
+    return {
+      draw(upTo) {
+        for (const role of ['runner', 'chaser']) {
+          const path = history.slice(0, upTo + 1).map((h) => h[role]);
+          lines[role].setPath(path);
+          dots[role].setPosition(path.at(-1));
+        }
+      },
+    };
+  }
+
+  function createPicker(el, centre, onPick) {
+    const map = new maps.Map(el, mapOpts({ zoom: 15, center: centre, disableDefaultUI: false, streetViewControl: false, mapTypeControl: false }));
+    const layer = new maps.StreetViewCoverageLayer();
+    layer.setMap(map);
+    let pin = null;
+    map.addListener('click', (e) => {
+      const p = { lat: e.latLng.lat(), lng: e.latLng.lng() };
+      if (pin) pin.setMap(null);
+      pin = marker(map, p, { kind: 'escape' });
+      onPick(p);
+    });
+    return { setCentre: (c) => map.setCenter(c) };
+  }
+
+  function marker(map, pos, { kind, heading }) {
+    const style = MARKER_COLORS[kind] || MARKER_COLORS.me;
+    const icon =
+      kind === 'me' && typeof heading === 'number'
+        ? { path: maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 6, rotation: heading, fillColor: style.color, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 }
+        : { path: maps.SymbolPath.CIRCLE, scale: style.size, fillColor: style.color, fillOpacity: style.opacity, strokeColor: '#fff', strokeWeight: 2 };
+    return new maps.Marker({ map, position: pos, icon, clickable: false, label: style.label ? { text: style.label, color: '#fff', fontSize: '11px', fontWeight: '700' } : undefined });
+  }
+
+  return { kind: 'google', node, snap, createView, createMiniMap, createReplayMap, createPicker };
+}
+
