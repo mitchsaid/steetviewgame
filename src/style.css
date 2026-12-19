@@ -100,7 +100,10 @@ input { font: inherit; }
 .minimap { position: absolute; right: 12px; top: 56px; width: min(34vw, 180px); aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 3px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
 .practice-map { width: 100%; height: 100%; display: block; }
 
-.actions { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 12px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(10, 8, 20, 0.92) 35%); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.actions { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 12px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(10, 8, 20, 0.7) 70%); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.actions { pointer-events: none; }
+.actions > * { pointer-events: auto; }
+.actions .hint { font-size: 14px; color: #ddd; text-shadow: 0 1px 3px #000; pointer-events: none; }
 .move-row, .act-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .move { width: 64px; height: 64px; border-radius: 50%; background: rgba(255, 255, 255, 0.14); backdrop-filter: blur(6px); border: 2px solid rgba(255, 255, 255, 0.35); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .move .arrow { font-size: 26px; font-weight: 900; line-height: 1; display: inline-block; transition: transform 0.1s; }
