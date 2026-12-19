@@ -93,7 +93,7 @@ function renderHome() {
         <h3>How it works</h3>
         <ol>
           <li>Each turn you both secretly pick: <b>walk</b> down one of the streets, <b>wait</b> facing where you look, or (Chaser only) <b>tag</b>.</li>
-          <li>Moves are revealed together. You only see each other within ${RULES.sightRange} m, in front of you, on a straight street.</li>
+          <li>Moves are revealed together. You only see each other within ${RULES.sightRange} m on a straight street (turn the camera to find them).</li>
           <li>Out of sight you might still <b>hear footsteps</b>. The Chaser gets a rough tip-off every ${RULES.pingEvery} turns.</li>
           <li>A tag lands only if the Runner ends the turn within ${RULES.tagRange} m. Step away and it misses. Step closer and you're caught.</li>
           <li>The Runner wins by reaching the escape point. The Chaser wins with a tag, or if ${RULES.turnLimit} turns pass.</li>

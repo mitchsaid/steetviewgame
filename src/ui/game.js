@@ -2,7 +2,7 @@
 // the action bar, the reveal after each turn, and the end-of-game replay.
 
 import { viewFor, other } from '../engine/engine.js';
-import { angleDiff, bearing, compassName, relativeDirection } from '../engine/geo.js';
+import { angleDiff, bearing, compassName, distance, relativeDirection } from '../engine/geo.js';
 import { submitAction, maybeResolve, rematch } from '../net/room.js';
 import { renderSprite } from './sprite.js';
 import { $, esc, html, toast } from './dom.js';
@@ -31,6 +31,7 @@ export class GameScreen {
         <div class="badge ${this.role}">${this.role === 'runner' ? '🏃' : '🕵️'} ${ROLE_NAME[this.role]}</div>
         <div class="turn" id="turn"></div>
         <div class="status" id="status"></div>
+        <button class="xray ${xrayOn() ? 'on' : ''}" id="xray" title="Playtest aid: show your opponent at all times, even out of sight">👁 Always show opponent</button>
       </header>
       <div class="senses" id="senses"></div>
       <div class="minimap" id="minimap"></div>
@@ -41,6 +42,12 @@ export class GameScreen {
     this.view = this.world.createView($('#pano', this.root));
     this.mini = this.world.createMiniMap($('#minimap', this.root));
     this.view.onPov(() => this.onPov());
+    $('#xray', this.root).onclick = (e) => {
+      localStorage.setItem('sc:xray', xrayOn() ? '0' : '1');
+      e.currentTarget.classList.toggle('on', xrayOn());
+      this.paintSprite();
+      this.renderMiniMap();
+    };
     // Street View's own arrows: clicking one locks in that step.
     this.view.onNavigate?.((pano) => this.onArrow(pano));
     this.onResize = () => this.paintSprite();
@@ -195,7 +202,8 @@ export class GameScreen {
     if (!this.v) return;
     // While you're previewing your next step, you're not standing where the sprite math assumes.
     const previewing = this.view.arrows && this.myAction()?.kind === 'move';
-    renderSprite($('#sprites', this.root), previewing ? { ...this.v, opponent: null } : this.v, this.view.getPov());
+    const v = this.withXray(this.v);
+    renderSprite($('#sprites', this.root), previewing ? { ...v, opponent: null } : v, this.view.getPov());
   }
 
   onArrow(pano) {
@@ -215,13 +223,20 @@ export class GameScreen {
     return true;
   }
 
+  // Playtest aid: reveal the opponent even when the rules say you can't see them.
+  withXray(v) {
+    if (v.opponent || !xrayOn() || !this.room?.state) return v;
+    const them = this.room.state.players[other(this.role)];
+    return { ...v, opponent: { ...them, distance: distance(v.me, them), bearing: bearing(v.me, them), ghost: true } };
+  }
+
   renderMiniMap() {
-    const v = this.v;
+    const v = this.withXray(this.v);
     const items = [];
     if (v.escape) items.push({ ...v.escape, kind: 'escape' });
     if (v.ping && !v.sees) items.push({ ...v.ping, kind: 'ping' });
-    if (v.lastSeen && !v.sees) items.push({ ...v.lastSeen, kind: 'ghost' });
-    if (v.opponent) items.push({ lat: v.opponent.lat, lng: v.opponent.lng, kind: other(this.role) });
+    if (v.lastSeen && !v.sees && !v.opponent) items.push({ ...v.lastSeen, kind: 'ghost' });
+    if (v.opponent) items.push({ lat: v.opponent.lat, lng: v.opponent.lng, kind: v.opponent.ghost ? 'ghost' : other(this.role) });
     this.mini.render({ centre: { lat: v.me.lat, lng: v.me.lng }, heading: this.view.getPov().heading, items });
   }
 
@@ -306,6 +321,10 @@ export class GameScreen {
   }
 }
 
+function xrayOn() {
+  return localStorage.getItem('sc:xray') === '1';
+}
+
 function describe(a, me) {
   if (a.kind === 'move') {
     const l = me.links.find((x) => x.pano === a.to);
@@ -327,7 +346,7 @@ function eventCard(e, role) {
     case 'lost':
       return { cls: 'cool', title: 'Lost them', text: `The ${them} slipped out of sight.` };
     case 'footsteps':
-      return { cls: 'warm', title: 'Footsteps…', text: `You hear someone ${DIR_PHRASE[e.dir]}.` };
+      return { cls: 'warm', title: 'Footsteps…', text: `You hear someone ${DIR_PHRASE[e.dir]}, out of sight round a corner.` };
     case 'watched':
       return { cls: 'warm', title: 'Uneasy…', text: 'You feel like you\'re being watched.' };
     case 'tagMissed':
