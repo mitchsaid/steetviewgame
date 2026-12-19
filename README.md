@@ -17,17 +17,18 @@ Each turn you pick one action and lock it in:
 | **Wait** | Stay put, facing wherever your camera points when you lock in. |
 | **Tag** (Chaser only) | Stay put and grab. It lands if the Runner *ends the turn* within 18 m of you on the same street. |
 
-**Sight.** You only see your opponent when they're within 50 m, in front of you (a 120° view cone), and on a fairly straight street between you. Go round a corner and you vanish. When you're seen, your opponent sees you as a figure in their Street View, drawn from the front, side or back depending on which way you're facing.
+**Sight.** You see your opponent when they're within 50 m and on a fairly straight street between you, whichever way you're looking: turn the camera to find them. Go round a corner and you vanish. When you're seen, your opponent sees you as a figure in their Street View, drawn from the front, side or back depending on which way you're facing.
 
 **Other senses.**
 - *Footsteps:* within 80 m but out of sight, you hear which side they're on.
-- *Being watched:* you get an uneasy feeling when they can see you but you can't see them.
 - *Last known position:* a faded **?** on your map marks where you last saw them.
 - *Tip-offs:* every 5 turns, a witness gives the Chaser a rough fix on the Runner (a red circle on the map), and the Runner is told it happened.
 
 **Catches.** Besides a tag, the Chaser also wins if both players end up on the same spot or run through each other on the same street. Outguessing beats reflexes: if the Runner waits or steps towards you, the tag lands. If they step away, it misses.
 
 At the end you both get a replay of the whole chase on a map.
+
+**Playtest aid.** The **👁 Always show opponent** button at the top of the game screen draws your opponent (faded) wherever they are, even out of sight. It only changes your own screen.
 
 All the numbers above are in [`src/engine/rules.js`](src/engine/rules.js), so balancing after a playtest is a one-file change.
 

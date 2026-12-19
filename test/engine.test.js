@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createGame, resolveTurn, canSee, inLine, viewFor, normalizeState, nodesNeeded } from '../src/engine/engine.js';
 import { createGridWorld } from '../src/maps/gridWorld.js';
 import { distance, bearing, angleDiff, offset } from '../src/engine/geo.js';
+import { RULES } from '../src/engine/rules.js';
 
 const centre = { lat: 51.5134, lng: -0.134 };
 const W = createGridWorld(centre);
@@ -33,10 +34,15 @@ describe('sight', () => {
     const b = { ...N(0, 4), facing: 180 };
     expect(canSee(a, b)).toBe(true);
   });
-  it('does not see behind you', () => {
+  it('sees behind you by default (you can turn the camera)', () => {
     const a = { ...N(0, 0), facing: 180 };
     const b = { ...N(0, 4), facing: 180 };
-    expect(canSee(a, b)).toBe(false);
+    expect(canSee(a, b)).toBe(true);
+  });
+  it('can limit sight to a view cone', () => {
+    const a = { ...N(0, 0), facing: 180 };
+    const b = { ...N(0, 4), facing: 180 };
+    expect(canSee(a, b, { ...RULES, viewCone: 60 })).toBe(false);
   });
   it('does not see around a corner', () => {
     const a = { ...N(0, 3), facing: 0 };
@@ -119,9 +125,8 @@ describe('turns', () => {
     expect(s.intel.chaser.sees).toBe(true);
     expect(s.events.chaser[0].type).toBe('spotted');
     expect(s.intel.chaser.lastSeen.turn).toBe(1);
-    // Runner faces away (north) so hears but doesn't see.
-    expect(s.intel.runner.sees).toBe(false);
-    expect(s.events.runner.map((e) => e.type)).toContain('footsteps');
+    // Sight goes all round, so the Runner (facing away) sees the Chaser too.
+    expect(s.intel.runner.sees).toBe(true);
     // Runner ducks around the corner with the Chaser following: sight is lost, last known spot kept.
     const fwd = (st) => move(st, 'chaser', 0, 1);
     s = step(s, move(s, 'runner', 0, 1), fwd(s)); // turn 2
@@ -132,6 +137,13 @@ describe('turns', () => {
     expect(s.intel.chaser.sees).toBe(false);
     expect(s.events.chaser.map((e) => e.type)).toContain('lost');
     expect(s.intel.chaser.lastSeen.turn).toBe(4);
+  });
+
+  it('hears footsteps round a corner', () => {
+    let s = game([3, 6], [0, 3]); // 30 m apart, different streets
+    s = step(s, { kind: 'wait', facing: 0 }, { kind: 'wait', facing: 0 });
+    expect(s.intel.chaser.sees).toBe(false);
+    expect(s.events.chaser.map((e) => e.type)).toContain('footsteps');
   });
 
   it('pings the Chaser every few turns with a fuzzy position', () => {

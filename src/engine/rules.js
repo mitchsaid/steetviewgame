@@ -2,7 +2,9 @@
 export const RULES = {
   turnLimit: 30, // Chaser wins if the Runner hasn't escaped by the end of this turn
   sightRange: 50, // metres: max distance you can spot your opponent
-  viewCone: 60, // degrees either side of your facing that you can see
+  // Degrees either side of your facing that you can see. 180 = all round: Street View
+  // lets you look anywhere, so anyone in line of sight is drawn wherever they are.
+  viewCone: 180,
   nearSight: 12, // metres: closer than this you always notice each other
   straightTolerance: 25, // degrees: how far off a street's axis still counts as "same street"
   hearRange: 80, // metres: footsteps are heard (out of sight) within this range
@@ -13,9 +15,10 @@ export const RULES = {
   pingFuzz: 40, // metres: how far the fuzzy fix can be from the real spot
   setup: {
     // Distances from the arena centre (metres) used to place the start points.
-    escapeFromCentre: 75,
-    runnerFromCentre: 75,
-    chaserFromCentre: 100,
+    // Runner and Chaser start about 60 m apart (within earshot), exit about 100 m from the Runner.
+    escapeFromCentre: 60,
+    runnerFromCentre: 40,
+    chaserFromCentre: 45,
     snapRadius: 60,
   },
 };

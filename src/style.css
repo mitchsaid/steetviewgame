@@ -167,3 +167,7 @@ input { font: inherit; }
 .solo p { margin: 0 0 10px; color: var(--muted); }
 .solo-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 6px; }
 .solo-buttons .ghost { padding: 12px 18px; font-weight: 700; }
+.xray { pointer-events: auto; background: rgba(20, 18, 31, 0.7); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 999px; padding: 5px 10px; font-size: 12px; color: #ccc; }
+.xray.on { background: #ffc145; color: #2a1a00; border-color: #ffc145; font-weight: 700; }
+.sprite.ghost { opacity: 0.55; filter: grayscale(0.3) drop-shadow(0 0 6px #ffc145); }
+.sprite-tag.ghost, .offscreen.ghost { background: rgba(255, 193, 69, 0.9); color: #2a1a00; }

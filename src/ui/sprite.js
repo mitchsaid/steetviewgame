@@ -71,7 +71,7 @@ export function project({ heading, pitch = 0, zoom = 1 }, w, h, targetBearing, d
   const feet = toY(0);
   const head = toY(PERSON_HEIGHT);
   // Drawn a little larger than life so a figure down the street still reads on a phone.
-  return { x, feet, height: Math.max(36, (feet - head) * SIZE_BOOST) };
+  return { x, feet, height: Math.max(48, (feet - head) * SIZE_BOOST) };
 }
 
 export function renderSprite(layer, view, pov) {
@@ -85,14 +85,15 @@ export function renderSprite(layer, view, pov) {
   const p = project(pov, w, h, opponent.bearing, opponent.distance);
   if (!p) {
     const side = angleDiff(pov.heading, opponent.bearing) > 0 ? 'right' : 'left';
-    layer.innerHTML = `<div class="offscreen ${side}">${side === 'left' ? '◀' : ''} ${Math.round(opponent.distance)} m ${side === 'right' ? '▶' : ''}</div>`;
+    layer.innerHTML = `<div class="offscreen ${side}${opponent.ghost ? ' ghost' : ''}">${side === 'left' ? '◀' : ''} ${Math.round(opponent.distance)} m ${side === 'right' ? '▶' : ''}</div>`;
     return;
   }
   const { pose, flip } = poseOf(opponent, me);
   const oppRole = view.role === 'runner' ? 'chaser' : 'runner';
   const width = p.height * (60 / 175);
-  layer.innerHTML = `<div class="sprite" style="left:${p.x - width / 2}px;top:${p.feet - p.height}px;width:${width}px;height:${p.height}px;${flip ? 'transform:scaleX(-1)' : ''}">
+  const ghost = opponent.ghost ? ' ghost' : '';
+  layer.innerHTML = `<div class="sprite${ghost}" style="left:${p.x - width / 2}px;top:${p.feet - p.height}px;width:${width}px;height:${p.height}px;${flip ? 'transform:scaleX(-1)' : ''}">
       ${figureSvg(oppRole, pose)}
     </div>
-    <div class="sprite-tag" style="left:${p.x}px;top:${p.feet - p.height - 26}px">${oppRole === 'runner' ? 'Runner' : 'Chaser'} · ${Math.round(opponent.distance)} m</div>`;
+    <div class="sprite-tag${ghost}" style="left:${p.x}px;top:${p.feet - p.height - 26}px">${oppRole === 'runner' ? 'Runner' : 'Chaser'} · ${Math.round(opponent.distance)} m${ghost ? ' · hidden' : ''}</div>`;
 }
