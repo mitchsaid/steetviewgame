@@ -6,6 +6,7 @@ import { angleDiff, bearing, compassName, distance, offset, relativeDirection } 
 import { submitAction, maybeResolve, rematch } from '../net/room.js';
 import { renderSprite, project } from './sprite.js';
 import { storyLine } from './narration.js';
+import { figureSvg } from './sprite.js';
 import { $, esc, html, toast } from './dom.js';
 import { RULES } from '../engine/rules.js';
 
@@ -31,7 +32,7 @@ export class GameScreen {
       <div class="glow hidden" id="glow"></div>
       <div class="hints" id="hints"></div>
       <header class="hud">
-        <div class="badge ${this.role}">${this.role === 'runner' ? '🏃' : '🕵️'} ${ROLE_NAME[this.role]}</div>
+        <div class="badge ${this.role}" id="badge">${this.role === 'runner' ? '🏃' : '🕵️'} ${ROLE_NAME[this.role]}</div>
         <div class="turn" id="turn"></div>
         <div class="clock hidden" id="clock"><div class="clock-bar" id="clockBar"></div><span id="clockNum"></span></div>
         <div class="status" id="status"></div>
@@ -42,6 +43,7 @@ export class GameScreen {
       <div class="exit-compass hidden" id="exitCompass"><div class="needle" id="needle"><i></i></div><small id="exitDist"></small></div>
       <footer class="actions" id="actions"></footer>
       <div class="reveal hidden" id="reveal"></div>
+      <div class="cutscene hidden" id="cutscene"></div>
       <div class="end hidden" id="end"></div>
     </div>`;
     this.view = this.world.createView($('#pano', this.root));
@@ -67,6 +69,16 @@ export class GameScreen {
 
   get options() {
     return this.room?.options || {};
+  }
+
+  get duel() {
+    return this.room?.state?.mode === 'duel';
+  }
+
+  // What to call a player: their name in a duel, their role in a chase.
+  label(role) {
+    if (this.duel) return this.room.seats?.[role]?.name || (role === this.role ? 'You' : 'Opponent');
+    return ROLE_NAME[role];
   }
 
   update(room) {
@@ -125,6 +137,7 @@ export class GameScreen {
     const v = this.v;
     $('#turn', this.root).innerHTML = `Turn <b>${Math.min(state.turn, state.turnLimit)}</b> / ${state.turnLimit}`;
     const them = seats[other(this.role)]?.name || ROLE_NAME[other(this.role)];
+    if (this.duel) $('#badge', this.root).innerHTML = `⚔️ ${esc(this.label(this.role))}`;
     let status;
     if (state.status === 'over') status = 'Game over';
     else if (this.myAction() && this.theirAction()) status = 'Revealing…';
@@ -134,7 +147,14 @@ export class GameScreen {
     $('#status', this.root).innerHTML = status;
 
     const senses = [];
-    if (v.sees) senses.push(`<div class="sense hot">👁 ${ROLE_NAME[other(this.role)]} in sight · ${Math.round(v.opponent.distance)} m</div>`);
+    if (this.duel) {
+      const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
+      senses.push(`<div class="sense hearts">You ${hearts(v.hp.me)}</div><div class="sense hearts">${esc(this.label(other(this.role)))} ${hearts(v.hp.them)}</div>`);
+      if (v.phase === 'standoff') senses.push(`<div class="sense hot">⚔️ STANDOFF · ${Math.round(v.opponent.distance)} m</div>`);
+    }
+    if (this.duel && v.phase === 'standoff') {
+      // shown above
+    } else if (v.sees) senses.push(`<div class="sense hot">👁 ${esc(this.label(other(this.role)))} in sight · ${Math.round(v.opponent.distance)} m</div>`);
     else if (v.heard) {
       const extra = this.options.clues && v.heard.distance ? ` · ~${roundTo(v.heard.distance, 10)} m ${v.heard.compass}` : '';
       senses.push(`<div class="sense warm">👂 Footsteps ${DIR_PHRASE[v.heard.dir]}${extra}</div>`);
@@ -154,6 +174,18 @@ export class GameScreen {
       return;
     }
     const locked = this.myAction();
+    if (this.duel && v.phase === 'standoff' && !locked) {
+      el.innerHTML = html`<div class="hint">Face to face! Pick your move. Shoot beats Charge · Charge beats Dodge · Dodge beats Shoot</div>
+        <div class="act-row combat">
+          <button class="act combat-btn" data-combat="shoot">🔫 Shoot<small>beats Charge</small></button>
+          <button class="act combat-btn" data-combat="dodge">🤸 Dodge<small>beats Shoot</small></button>
+          <button class="act combat-btn" data-combat="charge">💥 Charge<small>beats Dodge</small></button>
+        </div>`;
+      el.querySelectorAll('[data-combat]').forEach((b) => {
+        b.onclick = () => submitAction(this.transport, this.code, this.room.state.turn, this.role, { kind: b.dataset.combat });
+      });
+      return;
+    }
     if (locked) {
       el.innerHTML = `<div class="locked">✓ ${describe(locked, v.me)} <button class="ghost" id="change">Change</button></div>`;
       $('#change', el).onclick = () => {
@@ -182,7 +214,7 @@ export class GameScreen {
       ${moveRow}
       <div class="act-row">
         <button class="act ${sel?.kind === 'wait' ? 'on' : ''}" id="wait">⏸ Wait<small>facing ${compassName(pov.heading)}</small></button>
-        ${this.role === 'chaser' ? `<button class="act tag ${sel?.kind === 'tag' ? 'on' : ''}" id="tag">✋ Tag<small>grab within ${RULES.tagRange} m</small></button>` : ''}
+        ${this.role === 'chaser' && !this.duel ? `<button class="act tag ${sel?.kind === 'tag' ? 'on' : ''}" id="tag">✋ Tag<small>grab within ${RULES.tagRange} m</small></button>` : ''}
         <button class="primary lock" id="lock" ${sel ? '' : 'disabled'}>Lock in</button>
       </div>`;
     el.querySelectorAll('.move').forEach((b) => {
@@ -224,12 +256,17 @@ export class GameScreen {
     // While you're previewing your next step, you're not standing where the sprite math assumes.
     const previewing = this.view.arrows && this.myAction()?.kind === 'move';
     const v = this.withXray(this.v);
-    renderSprite($('#sprites', this.root), previewing ? { ...v, opponent: null } : v, this.view.getPov());
+    const named = this.duel ? { ...v, opponentName: esc(this.label(other(this.role))) } : v;
+    renderSprite($('#sprites', this.root), previewing ? { ...named, opponent: null } : named, this.view.getPov());
   }
 
   onArrow(pano) {
     const state = this.room?.state;
     if (!state || state.status !== 'playing') return false;
+    if (this.duel && state.phase === 'standoff') {
+      toast('You\'re face to face. Shoot, Dodge or Charge!');
+      return false;
+    }
     if (this.myAction()) {
       toast('You\'ve locked in. Tap Change to pick again.');
       return false;
@@ -315,6 +352,11 @@ export class GameScreen {
       this.stopClock();
       if (this.room.state.turn !== turn || this.room.state.status !== 'playing' || this.myAction()) return;
       // Out of time: lock in whatever you'd picked, otherwise wait facing where you look.
+      if (this.duel && this.room.state.phase === 'standoff') {
+        toast('Time! You froze and ducked.');
+        submitAction(this.transport, this.code, turn, this.role, { kind: 'dodge' });
+        return;
+      }
       const a = this.selected ? { ...this.selected } : { kind: 'wait' };
       if (a.kind !== 'move') a.facing = Math.round(this.view.getPov().heading);
       toast(this.selected ? 'Time! Locked in your pick.' : 'Time! You stayed where you were.');
@@ -365,11 +407,17 @@ export class GameScreen {
   // ---------- Reveal ----------
 
   showReveal(events, then) {
-    const cards = events.map((e) => eventCard(e, this.role, this.options)).filter(Boolean);
+    const ex = events.find((e) => e.type === 'exchange');
+    if (ex && !this.cutsceneShown?.has(this.room.state.turn)) {
+      (this.cutsceneShown ??= new Set()).add(this.room.state.turn);
+      return this.showCutscene(ex, () => this.showReveal(events, then));
+    }
+    const cards = events.map((e) => eventCard(e, this.role, this.options, this.duel ? this.label(other(this.role)) : null)).filter(Boolean);
     const state = this.room.state;
     const story = this.options.story
-      ? storyLine({ role: this.role, events, turn: state.turn, turnLimit: state.turnLimit, escapeDistance: this.v?.escapeDistance ?? null, seed: state.seed })
+      ? storyLine({ role: this.duel ? 'chaser' : this.role, events, turn: state.turn, turnLimit: state.turnLimit, escapeDistance: this.v?.escapeDistance ?? null, seed: state.seed })
       : null;
+    if (!cards.length && events.some((e) => e.type === 'gameOver')) return then?.();
     if (!cards.length) {
       // Nothing happened: a light toast instead of a card in your face.
       toast(story || 'All quiet. No sign of anyone.', story ? 2200 : 1600);
@@ -400,6 +448,51 @@ export class GameScreen {
 
   // ---------- End + replay ----------
 
+  // ---------- Duel cutscene ----------
+
+  showCutscene(ex, then) {
+    const el = $('#cutscene', this.root);
+    const meRole = this.role;
+    const themRole = other(this.role);
+    const label = { shoot: '🔫 SHOOT', dodge: '🤸 DODGE', charge: '💥 CHARGE' };
+    const outcome = CUTSCENE_TEXT[ex.mine]?.[ex.theirs] || '';
+    const headline =
+      ex.hurtMe && ex.hurtThem ? 'BOTH HIT!' : ex.hurtThem ? 'HIT!' : ex.hurtMe ? 'OUCH!' : 'MISS!';
+    const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
+    el.innerHTML = html`<div class="cs-bars"></div>
+      <div class="cs-stage">
+        <div class="cs-fig me ${ex.mine} ${ex.hurtMe ? 'hurt' : ''}">
+          <div class="cs-pick">${label[ex.mine]}</div>
+          ${figureSvg(meRole, 'side')}
+          ${ex.mine === 'shoot' ? '<div class="cs-flash"></div><div class="cs-bullet"></div>' : ''}
+          ${ex.hurtMe ? `<div class="cs-dmg">-${ex.hurtMe} ❤️</div>` : ''}
+          <div class="cs-name">${esc(this.label(meRole))}<br>${hearts(ex.hpMe)}</div>
+        </div>
+        <div class="cs-vs">VS</div>
+        <div class="cs-fig them ${ex.theirs} ${ex.hurtThem ? 'hurt' : ''}">
+          <div class="cs-pick">${label[ex.theirs]}</div>
+          <div class="cs-flip">${figureSvg(themRole, 'side')}</div>
+          ${ex.theirs === 'shoot' ? '<div class="cs-flash"></div><div class="cs-bullet"></div>' : ''}
+          ${ex.hurtThem ? `<div class="cs-dmg">-${ex.hurtThem} ❤️</div>` : ''}
+          <div class="cs-name">${esc(this.label(themRole))}<br>${hearts(ex.hpThem)}</div>
+        </div>
+      </div>
+      <div class="cs-headline ${ex.hurtThem && !ex.hurtMe ? 'good' : ex.hurtMe && !ex.hurtThem ? 'bad' : ''}">${headline}</div>
+      <div class="cs-caption">${outcome}${ex.surprise ? `<br><b>${ex.surprise === 'mine' ? 'From behind: double damage!' : 'Caught from behind: double damage!'}</b>` : ''}</div>
+      <div class="cs-hint">tap to continue</div>`;
+    el.classList.remove('hidden', 'play');
+    void el.offsetWidth;
+    el.classList.add('play');
+    const close = () => {
+      clearTimeout(timer);
+      el.classList.add('hidden');
+      el.onclick = null;
+      then?.();
+    };
+    const timer = setTimeout(close, 4200);
+    el.onclick = close;
+  }
+
   showEnd(state) {
     const youWon = state.winner === this.role;
     const titles = {
@@ -408,28 +501,35 @@ export class GameScreen {
       contact: youWon ? 'Got them!' : 'Caught!',
       collision: youWon ? 'Ran right into them!' : 'Ran straight into them!',
       timeout: youWon ? 'Time\'s up, you win!' : 'Out of time!',
+      shotDown: youWon ? 'Victory!' : 'Taken down!',
+      bothDown: 'Both down!',
     };
+    if (this.duel && state.reason === 'timeout') titles.timeout = state.winner === 'draw' ? 'A draw!' : youWon ? 'Win on points!' : 'Lost on points!';
     const why = {
       escaped: 'The Runner reached the escape point.',
       tag: 'The Chaser timed the tag perfectly.',
       contact: 'They ended up on the same spot.',
       collision: 'They tried to pass each other on the same street.',
-      timeout: `The Runner didn't escape within ${state.turnLimit} turns.`,
+      timeout: this.duel ? `Time ran out after ${state.turnLimit} turns. Health left decides it.` : `The Runner didn't escape within ${state.turnLimit} turns.`,
+      shotDown: `${esc(this.label(state.winner))} landed the final blow.`,
+      bothDown: 'You took each other out in the same moment.',
     };
     const el = $('#end', this.root);
-    el.innerHTML = html`<div class="end-card ${youWon ? 'win' : 'lose'}">
+    el.innerHTML = html`<div class="end-card ${youWon ? 'win' : state.winner === 'draw' ? '' : 'lose'}">
       <div class="end-title">${titles[state.reason] || (youWon ? 'You win!' : 'You lose')}</div>
       <p>${why[state.reason] || ''}</p>
       <div class="replay" id="replay"></div>
-      <div class="replay-legend"><span class="runner">● Runner</span><span class="chaser">● Chaser</span><span class="escape">● Escape</span></div>
+      <div class="replay-legend">${this.duel
+        ? `<span class="runner">● ${esc(this.label('runner'))}</span><span class="chaser">● ${esc(this.label('chaser'))}</span>`
+        : '<span class="runner">● Runner</span><span class="chaser">● Chaser</span><span class="escape">● Escape</span>'}</div>
       <input type="range" id="scrub" min="0" max="${state.history.length - 1}" value="0" />
       <div class="end-buttons">
-        <button id="again" class="primary">Rematch (swap roles)</button>
+        <button id="again" class="primary">${this.duel ? 'Rematch' : 'Rematch (swap roles)'}</button>
         <button id="new" class="ghost">New game</button>
       </div>
     </div>`;
     el.classList.remove('hidden');
-    const replay = this.world.createReplayMap($('#replay', el), state.history, state.escape);
+    const replay = this.world.createReplayMap($('#replay', el), state.history, this.duel ? null : state.escape);
     const scrub = $('#scrub', el);
     let i = 0;
     replay.draw(0);
@@ -452,12 +552,21 @@ function xrayOn() {
   return localStorage.getItem('sc:xray') === '1';
 }
 
+const CUTSCENE_TEXT = {
+  shoot: { charge: 'They charged straight into your shot.', dodge: 'You missed. They fired back from cover.', shoot: 'You both fired. You both hit.' },
+  charge: { shoot: 'You charged straight into their shot.', dodge: 'They dived, and you tackled them mid-air.', charge: 'You crashed into each other.' },
+  dodge: { shoot: 'Their shot missed. You fired back from cover.', charge: 'You dived, but they tackled you.', dodge: 'You both dived for cover.' },
+};
+
 function describe(a, me) {
   if (a.kind === 'move') {
     const l = me.links.find((x) => x.pano === a.to);
     return `Walking ${l ? compassName(l.heading) : 'on'}`;
   }
   if (a.kind === 'tag') return 'Going for the tag';
+  if (a.kind === 'shoot') return 'Shoot!';
+  if (a.kind === 'dodge') return 'Dodge!';
+  if (a.kind === 'charge') return 'Charge!';
   return `Waiting, facing ${compassName(a.facing ?? 0)}`;
 }
 
@@ -465,8 +574,27 @@ function roundTo(n, step) {
   return Math.max(step, Math.round(n / step) * step);
 }
 
-function eventCard(e, role, options = {}) {
-  const them = ROLE_NAME[other(role)];
+function eventCard(e, role, options = {}, duelName = null) {
+  const them = duelName || ROLE_NAME[other(role)];
+  if (duelName) {
+    switch (e.type) {
+      case 'start':
+        return { cls: 'intro', long: true, title: 'Duel!', text: `Hunt ${esc(them)} through the streets. When you meet, pick <b>Shoot</b>, <b>Dodge</b> or <b>Charge</b>. Get behind them for a double-damage first strike.` };
+      case 'standoff':
+        return {
+          cls: 'hot',
+          title: 'STANDOFF!',
+          text: `Face to face with ${esc(them)}, ${e.distance} m ${DIR_PHRASE[e.dir]}.${e.surprise === 'mine' ? ' <b>You caught them from behind: your first strike hits twice as hard!</b>' : e.surprise === 'theirs' ? ' <b>They got the drop on you. Their first strike hits twice as hard!</b>' : ''}`,
+        };
+      case 'breakaway':
+        return { cls: 'cool', title: 'Both dive for cover', text: 'Back to the hunt. Slip away, or come back fighting.' };
+      case 'ping':
+        return { cls: 'warm', title: 'Radar sweep', text: `${esc(them)} is somewhere around ${e.distance} m ${e.heading} of you. Check the red circle.` };
+      case 'exchange':
+      case 'gameOver':
+        return null;
+    }
+  }
   switch (e.type) {
     case 'start':
       return role === 'runner'

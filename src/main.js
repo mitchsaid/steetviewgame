@@ -66,6 +66,7 @@ function savedName() {
 function renderHome() {
   let arenaId = ARENAS[0].id;
   let role = 'random';
+  let mode = localStorage.getItem('sc:mode') || 'chase';
   let custom = null;
 
   mount(
@@ -81,6 +82,12 @@ function renderHome() {
           <input id="name" maxlength="16" placeholder="e.g. Sam" value="${esc(savedName())}" />
         </label>
 
+        <h3>Game</h3>
+        <div class="roles modes">
+          <button class="mode ${mode === 'chase' ? 'on' : ''}" data-mode="chase"><b>🏃 Chase</b><span>One runs for the exit, one hunts them down.</span></button>
+          <button class="mode ${mode === 'duel' ? 'on' : ''}" data-mode="duel"><b>⚔️ Duel</b><span>Both hunt. When you meet: Shoot, Dodge or Charge. Three hits and you're out.</span></button>
+        </div>
+
         <h3>Pick an arena</h3>
         <div class="arenas">
           ${ARENAS.map(
@@ -92,11 +99,13 @@ function renderHome() {
         </div>
         <div id="picker" class="picker hidden"></div>
 
+        <div id="roleSection" class="${mode === 'duel' ? 'hidden' : ''}">
         <h3>Your role</h3>
         <div class="roles">
           <button class="role" data-role="runner"><b>🏃 Runner</b><span>Reach the hidden escape point.</span></button>
           <button class="role" data-role="chaser"><b>🕵️ Chaser</b><span>Find and tag the Runner.</span></button>
           <button class="role on" data-role="random"><b>🎲 Random</b><span>Let fate decide.</span></button>
+        </div>
         </div>
 
         <h3>Experiments</h3>
@@ -145,6 +154,14 @@ function renderHome() {
       }
     }),
   );
+  app.querySelectorAll('[data-mode]').forEach((b) =>
+    b.addEventListener('click', () => {
+      mode = b.dataset.mode;
+      localStorage.setItem('sc:mode', mode);
+      app.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+      $('#roleSection').classList.toggle('hidden', mode === 'duel');
+    }),
+  );
   app.querySelectorAll('[data-opt]').forEach((c) =>
     c.addEventListener('change', () => {
       localStorage.setItem('sc:options', JSON.stringify({ ...savedOptions(), [c.dataset.opt]: c.checked }));
@@ -176,7 +193,7 @@ function renderHome() {
     const name = playerName('Player 1');
     e.target.disabled = true;
     try {
-      const code = await createRoom(onlineTransport, { arena, role, name, options: savedOptions() });
+      const code = await createRoom(onlineTransport, { arena, role: mode === 'duel' ? 'random' : role, name, options: savedOptions(), mode });
       history.pushState({}, '', `?room=${code}${keepFlags()}`);
       enterRoom(code);
     } catch (err) {
@@ -189,7 +206,7 @@ function renderHome() {
       const arena = chosenArena();
       if (!arena) return;
       const name = playerName('You');
-      const code = await createSoloRoom(soloTransport, { arena, role, name, difficulty: b.dataset.solo, options: savedOptions() });
+      const code = await createSoloRoom(soloTransport, { arena, role: mode === 'duel' ? 'random' : role, name, difficulty: b.dataset.solo, options: savedOptions(), mode });
       history.pushState({}, '', `?room=${code}&solo${keepFlags()}`);
       enterRoom(code, { solo: true });
     }),
@@ -293,18 +310,20 @@ function renderLobby(code, room, seat) {
       <section class="card lobby">
         <p class="arena-line">${esc(room.arena.name)} <small>${esc(room.arena.place)}</small></p>
         <p class="muted options-line">${esc(optionsLine(room.options))}</p>
-        <ul class="seats">${seatLine('runner', '🏃 Runner')}${seatLine('chaser', '🕵️ Chaser')}</ul>
+        <ul class="seats">${room.mode === 'duel' ? seatLine('runner', '🟠 Duellist') + seatLine('chaser', '🟣 Duellist') : seatLine('runner', '🏃 Runner') + seatLine('chaser', '🕵️ Chaser')}</ul>
         ${ready ? '' : html`<p>Send this link to your opponent:</p>
           <div class="share"><input readonly value="${esc(link)}" id="link" /><button id="copy">Copy</button></div>
           <p class="muted">Room code <b>${code}</b></p>`}
         ${isHost
-          ? `<button id="start" class="primary big" ${ready ? '' : 'disabled'}>${ready ? 'Start the chase' : 'Waiting for opponent…'}</button>`
+          ? `<button id="start" class="primary big" ${ready ? '' : 'disabled'}>${ready ? (room.mode === 'duel' ? 'Start the duel' : 'Start the chase') : 'Waiting for opponent…'}</button>`
           : `<p class="muted">${ready ? 'Waiting for the host to start…' : ''}</p>`}
         <p class="error hidden" id="err"></p>
       </section>
       <section class="card rules">
-        <h3>${seat === 'runner' ? 'You are the Runner' : 'You are the Chaser'}</h3>
-        <p>${seat === 'runner'
+        ${room.mode === 'duel'
+          ? `<h3>Duel</h3><p>Hunt each other through the streets. When you come face to face, you both secretly pick <b>Shoot</b>, <b>Dodge</b> or <b>Charge</b>. Shoot beats Charge, Charge beats Dodge, Dodge beats Shoot. Catch them from behind and your first strike hits twice as hard. Three hits and you're out.</p>`
+          : `<h3>${seat === 'runner' ? 'You are the Runner' : 'You are the Chaser'}</h3>`}
+        <p class="${room.mode === 'duel' ? 'hidden' : ''}">${seat === 'runner'
           ? 'Only you know where the escape point is. Get there before turn ' + RULES.turnLimit + ' without being tagged. Use corners to break line of sight.'
           : 'You don\'t know where the Runner is heading. Listen for footsteps, watch for tip-offs, and tag them before turn ' + RULES.turnLimit + '.'}</p>
       </section>
@@ -364,7 +383,7 @@ function driveBot(code, room) {
   if (room.actions?.[`t${state.turn}`]?.[botRole] || botThinking.has(turnKey)) return;
   if (!botMemory.has(key)) {
     const memory = { centre: { lat: room.arena.lat, lng: room.arena.lng } };
-    if (room.solo.difficulty === 'hard' && botRole === 'chaser') memory.escapeHunch = state.escape;
+    if (room.solo.difficulty === 'hard' && botRole === 'chaser' && state.mode !== 'duel') memory.escapeHunch = state.escape;
     botMemory.set(key, memory);
   }
   botThinking.add(turnKey);

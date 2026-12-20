@@ -1,0 +1,80 @@
+import { describe, it, expect } from 'vitest';
+import { createGame, resolveTurn, nodesNeeded, isValidAction, viewFor } from '../src/engine/engine.js';
+import { exchange } from '../src/engine/duel.js';
+import { chooseAction } from '../src/engine/bot.js';
+import { createGridWorld } from '../src/maps/gridWorld.js';
+import { offset } from '../src/engine/geo.js';
+
+const centre = { lat: 51.5134, lng: -0.134 };
+const W = createGridWorld(centre);
+const N = (i, j) => W.node(W.id(i, j));
+const duel = (a, b) => createGame({ runner: N(...a), chaser: N(...b), escape: N(36, 36), seed: 5, mode: 'duel' });
+const step = (s, runner, chaser) => resolveTurn(s, { runner, chaser }, Object.fromEntries(nodesNeeded({ runner, chaser }).map((p) => [p, W.node(p)])));
+const wait = { kind: 'wait', facing: 0 };
+
+describe('duel', () => {
+  it('is rock-paper-scissors', () => {
+    expect(exchange('shoot', 'charge')).toEqual([0, 1]);
+    expect(exchange('charge', 'dodge')).toEqual([0, 1]);
+    expect(exchange('dodge', 'shoot')).toEqual([0, 1]);
+    expect(exchange('shoot', 'shoot')).toEqual([1, 1]);
+    expect(exchange('dodge', 'dodge')).toEqual([0, 0]);
+  });
+
+  it('hunts until you see each other, then holds a standoff', () => {
+    let s = duel([0, -20], [0, 20]);
+    expect(s.phase).toBe('hunt');
+    expect(isValidAction(s, 'runner', { kind: 'shoot' })).toBe(false);
+    s = step(s, wait, wait);
+    expect(s.phase).toBe('hunt');
+    let t = duel([0, 0], [0, 4]); // 40 m on one street
+    t = step(t, wait, wait);
+    expect(t.phase).toBe('standoff');
+    expect(t.events.runner.map((e) => e.type)).toContain('standoff');
+    expect(viewFor(t, 'runner').opponent).not.toBeNull();
+    expect(isValidAction(t, 'runner', { kind: 'move', to: 'g:0:1' })).toBe(false);
+  });
+
+  it('deals damage, breaks away on double dodge, and ends at zero health', () => {
+    const faceSouth = { kind: 'wait', facing: 180 };
+    let s = step(duel([0, 0], [0, 4]), wait, faceSouth); // face to face: no surprise
+    expect(s.standoff.surprise).toBeNull();
+    s = step(s, { kind: 'shoot' }, { kind: 'charge' });
+    expect(s.hp).toEqual({ runner: 3, chaser: 2 });
+    expect(s.phase).toBe('standoff');
+    s = step(s, { kind: 'dodge' }, { kind: 'dodge' });
+    expect(s.phase).toBe('hunt');
+    expect(s.events.runner.map((e) => e.type)).toContain('breakaway');
+    s = step(s, wait, faceSouth); // still in sight: straight back to a standoff
+    expect(s.phase).toBe('standoff');
+    s = step(s, { kind: 'shoot' }, { kind: 'charge' });
+    s = step(s, { kind: 'shoot' }, { kind: 'charge' });
+    expect(s.status).toBe('over');
+    expect(s.winner).toBe('runner');
+    expect(s.reason).toBe('shotDown');
+  });
+
+  it('hits twice as hard when you catch them from behind', () => {
+    // Runner faces north, away from the Chaser coming up from the south.
+    let s = duel([0, 4], [0, 0]);
+    s.players.runner.facing = 0;
+    s = step(s, wait, { kind: 'wait', facing: 0 });
+    expect(s.standoff.surprise).toBe('chaser');
+    s = step(s, { kind: 'charge' }, { kind: 'shoot' });
+    expect(s.hp.runner).toBe(1);
+  });
+
+  it('bots can play a duel to the end', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const b = seed * 53;
+      let s = createGame({ runner: W.snap(offset(centre, 50, b), 60), chaser: W.snap(offset(centre, 50, b + 180), 60), escape: N(36, 36), seed, mode: 'duel' });
+      const mem = { runner: { centre }, chaser: { centre } };
+      while (s.status === 'playing') {
+        const a = { runner: chooseAction(s, 'runner', mem.runner), chaser: chooseAction(s, 'chaser', mem.chaser) };
+        for (const r of ['runner', 'chaser']) expect(isValidAction(s, r, a[r])).toBe(true);
+        s = resolveTurn(s, a, Object.fromEntries(nodesNeeded(a).map((p) => [p, W.node(p)])));
+      }
+      expect(['runner', 'chaser', 'draw']).toContain(s.winner);
+    }
+  });
+});
