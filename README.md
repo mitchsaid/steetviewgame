@@ -41,10 +41,13 @@ All the numbers above are in [`src/engine/rules.js`](src/engine/rules.js), so ba
 
 ## Duel mode
 
-Pick **⚔️ Duel** on the home screen (it works in solo too). Both players hunt each other with the same moves as the chase. The moment you can see each other, it's a **standoff**: you both secretly pick **Shoot**, **Dodge** or **Charge**, and a dramatic close-up shows what happened.
+Pick **⚔️ Duel** on the home screen (it works in solo too). Both players hunt each other with the same moves as the chase. The moment you can see each other, it's a **standoff**: you both secretly pick **Shoot**, **Dodge**, **Charge** or **Flee**, and a dramatic close-up shows what happened.
 
 - Shoot beats Charge, Charge beats Dodge, Dodge beats Shoot.
-- Shoot against Shoot or Charge against Charge hurts both of you. Dodge against Dodge means you both dive for cover and go back to hunting, which is your chance to slip away.
+- Shots can miss from far away: they always hit within 15 m, and the chance drops to 35% at 60 m. The Shoot button shows your odds.
+- Charge only tackles from the same spot or the next one. From further away it spends the round running at them, one spot closer.
+- Flee steps you away down a street. If they don't hit you that round, you're out of the standoff and back to hunting, with one turn's head start before they can corner you again.
+- Shoot against Shoot or Charge against Charge hurts both of you. Dodge against Dodge means you both dive for cover and go back to hunting.
 - You can only Shoot if you're facing your opponent. If they appear behind you, you must Dodge or Charge that round; after the first exchange you've both turned to face each other.
 - Catch your opponent from behind and your first strike hits twice as hard.
 - Three hits and you're out. After 40 turns, whoever has more health left wins.
