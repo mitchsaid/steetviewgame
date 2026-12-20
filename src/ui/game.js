@@ -6,7 +6,7 @@ import { angleDiff, bearing, compassName, distance, offset, relativeDirection } 
 import { submitAction, maybeResolve, rematch } from '../net/room.js';
 import { renderSprite, project } from './sprite.js';
 import { storyLine } from './narration.js';
-import { figureSvg } from './sprite.js';
+import { figure, artUrl, artScale } from './sprite.js';
 import { $, esc, html, toast } from './dom.js';
 import { RULES } from '../engine/rules.js';
 import { hitChance, adjacent, combatAction, COMBAT_MOVES as COMBAT } from '../engine/duel.js';
@@ -498,17 +498,17 @@ export class GameScreen {
     const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
     el.innerHTML = html`<div class="cs-bars"></div>
       <div class="cs-stage">
-        <div class="cs-fig me ${ex.mine} ${ex.hurtMe ? 'hurt' : ''} ${ex.fledMe ? 'away' : ''}">
+        <div class="cs-fig me ${ex.mine} ${ex.hurtMe ? 'hurt' : ''} ${ex.fledMe ? 'away' : ''} ${artUrl(meRole, ex.mine) ? 'cs-art' : ''}">
           <div class="cs-pick">${label[ex.mine]}</div>
-          ${figureSvg(meRole, 'side')}
+          ${csBody(meRole, ex.mine, ex.hurtMe, false)}
           ${ex.mine === 'shoot' ? '<div class="cs-flash"></div><div class="cs-bullet"></div>' : ''}
           ${ex.hurtMe ? `<div class="cs-dmg">-${ex.hurtMe} ❤️</div>` : ''}
           <div class="cs-name">${esc(this.label(meRole))}<br>${hearts(ex.hpMe)}</div>
         </div>
         <div class="cs-vs">VS</div>
-        <div class="cs-fig them ${ex.theirs} ${ex.hurtThem ? 'hurt' : ''} ${ex.fledThem ? 'away' : ''}">
+        <div class="cs-fig them ${ex.theirs} ${ex.hurtThem ? 'hurt' : ''} ${ex.fledThem ? 'away' : ''} ${artUrl(themRole, ex.theirs) ? 'cs-art' : ''}">
           <div class="cs-pick">${label[ex.theirs]}</div>
-          <div class="cs-flip">${figureSvg(themRole, 'side')}</div>
+          ${csBody(themRole, ex.theirs, ex.hurtThem, true)}
           ${ex.theirs === 'shoot' ? '<div class="cs-flash"></div><div class="cs-bullet"></div>' : ''}
           ${ex.hurtThem ? `<div class="cs-dmg">-${ex.hurtThem} ❤️</div>` : ''}
           <div class="cs-name">${esc(this.label(themRole))}<br>${hearts(ex.hpThem)}</div>
@@ -587,6 +587,16 @@ export class GameScreen {
 
 function xrayOn() {
   return localStorage.getItem('sc:xray') === '1';
+}
+
+// A duellist in the close-up: their move's pose, swapping to the hit pose on impact if they're hurt.
+function csBody(role, pick, hurt, flip) {
+  const sized = (pose, cls) => {
+    const html = figure(role, pose, cls);
+    return artUrl(role, pose) ? html.replace('<img ', `<img style="--s:${artScale(role, pose).h.toFixed(3)}" `) : html;
+  };
+  const hit = hurt && artUrl(role, 'hit');
+  return `<div class="cs-body ${flip ? 'cs-flip' : ''} ${hit ? 'has-hit' : ''}">${sized(pick, 'pose-main')}${hit ? sized('hit', 'pose-hit') : ''}</div>`;
 }
 
 // What happened in a standoff exchange, from your side: your move, then theirs.
