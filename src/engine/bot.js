@@ -20,8 +20,15 @@ export function chooseAction(state, role, memory = {}, rand = Math.random) {
   memory.visits ??= {};
   memory.visits[me.pano] = (memory.visits[me.pano] || 0) + 1;
   const links = me.links || [];
-  const act = role === 'chaser' ? chaserPlan(v, memory, rand) : runnerPlan(v, memory, rand);
+  let act;
+  if (v.mode === 'duel') {
+    act = v.phase === 'standoff' ? duelPick(v, memory, rand) : chaserPlan(v, memory, rand);
+    if (act.kind === 'tag') act = { kind: 'wait', facing: act.facing };
+  } else {
+    act = role === 'chaser' ? chaserPlan(v, memory, rand) : runnerPlan(v, memory, rand);
+  }
   memory.prev = me.pano;
+  if (v.mode === 'duel' && v.phase === 'standoff') return act;
   if (act.kind === 'move' && !links.some((l) => l.pano === act.to)) return { kind: 'wait', facing: me.facing };
   return act;
 }
@@ -96,6 +103,28 @@ function runnerPlan(v, memory, rand) {
   scored.sort((a, b) => b.s - a.s);
   return { kind: 'move', to: scored[0].l.pano };
 }
+
+// ---------- Duel standoff ----------
+
+const BEATS = { shoot: 'charge', charge: 'dodge', dodge: 'shoot' }; // key beats value
+const COUNTER = { charge: 'shoot', dodge: 'charge', shoot: 'dodge' }; // what beats the key
+
+// Reads your habits: counters your most common pick some of the time, otherwise mixes it up.
+function duelPick(v, memory, rand) {
+  memory.seen ??= { shoot: 0, dodge: 0, charge: 0 };
+  for (const e of v.events) if (e.type === 'exchange' && memory.lastCounted !== `${v.turn}`) memory.seen[e.theirs]++;
+  memory.lastCounted = `${v.turn}`;
+  const total = memory.seen.shoot + memory.seen.dodge + memory.seen.charge;
+  if (total >= 2 && rand() < 0.55) {
+    const favourite = Object.keys(memory.seen).sort((a, b) => memory.seen[b] - memory.seen[a])[0];
+    return { kind: COUNTER[favourite] };
+  }
+  // Low on health: dodge a bit more often to try to break away.
+  const r = rand();
+  if (v.hp?.me === 1) return { kind: r < 0.45 ? 'dodge' : r < 0.75 ? 'shoot' : 'charge' };
+  return { kind: r < 0.4 ? 'shoot' : r < 0.7 ? 'charge' : 'dodge' };
+}
+void BEATS;
 
 // ---------- helpers ----------
 

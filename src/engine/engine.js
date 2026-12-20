@@ -9,14 +9,15 @@
 //   { kind: 'tag',  facing: degrees }     Chaser only: stay put and try to grab the Runner
 
 import { RULES } from './rules.js';
+import { resolveDuelTurn, COMBAT_MOVES } from './duel.js';
 import { angleDiff, bearing, distance, offset, relativeDirection, compassName } from './geo.js';
 
 export const ROLES = ['runner', 'chaser'];
 export const other = (role) => (role === 'runner' ? 'chaser' : 'runner');
 
 /** Build the opening state from three snapped nodes. `seed` makes pings deterministic. */
-export function createGame({ runner, chaser, escape, seed = 1, pingEvery, rules = RULES }) {
-  const runnerFacing = bearing(runner, escape);
+export function createGame({ runner, chaser, escape, seed = 1, pingEvery, mode = 'chase', rules = RULES }) {
+  const runnerFacing = mode === 'duel' ? bearing(runner, chaser) : bearing(runner, escape);
   const chaserFacing = bearing(chaser, runner);
   const state = {
     turn: 1,
@@ -35,6 +36,13 @@ export function createGame({ runner, chaser, escape, seed = 1, pingEvery, rules 
     events: { runner: [{ type: 'start', role: 'runner' }], chaser: [{ type: 'start', role: 'chaser' }] },
     history: [{ turn: 0, runner: pick(runner), chaser: pick(chaser) }],
   };
+  if (mode === 'duel') {
+    state.mode = 'duel';
+    state.phase = 'hunt';
+    state.turnLimit = rules.duel.turnLimit;
+    state.hp = { runner: rules.duel.hits, chaser: rules.duel.hits };
+    state.events = { runner: [{ type: 'start', role: 'runner', mode: 'duel' }], chaser: [{ type: 'start', role: 'chaser', mode: 'duel' }] };
+  }
   return state;
 }
 
@@ -46,6 +54,10 @@ export function nodesNeeded(actions) {
 /** Is this a legal action for `role` in `state`? */
 export function isValidAction(state, role, action) {
   if (!action || !state.players[role]) return false;
+  if (state.mode === 'duel') {
+    if (state.phase === 'standoff') return COMBAT_MOVES.includes(action.kind);
+    if (action.kind === 'tag' || COMBAT_MOVES.includes(action.kind)) return false;
+  }
   if (action.kind === 'move') return state.players[role].links.some((l) => l.pano === action.to);
   if (action.kind === 'wait') return true;
   if (action.kind === 'tag') return role === 'chaser';
@@ -59,6 +71,7 @@ export function isValidAction(state, role, action) {
  */
 export function resolveTurn(state, actions, nodes, rules = RULES) {
   if (state.status !== 'playing') return state;
+  if (state.mode === 'duel') return resolveDuelTurn(state, actions, nodes, rules);
   const next = structuredClone(state);
   const prev = state.players;
   const events = { runner: [], chaser: [] };
@@ -191,20 +204,29 @@ export function viewFor(state, role) {
     escape: role === 'runner' || state.status === 'over' ? state.escape : null,
     escapeDistance: role === 'runner' ? Math.round(distance(me, state.escape)) : null,
   };
+  if (state.mode === 'duel') {
+    view.mode = 'duel';
+    view.phase = state.phase;
+    view.hp = { me: state.hp?.[role] ?? 0, them: state.hp?.[other(role)] ?? 0 };
+    view.escape = null;
+    view.escapeDistance = null;
+    // In a standoff you're face to face.
+    if (state.phase === 'standoff' && !view.opponent) view.opponent = { ...them, distance: distance(me, them), bearing: bearing(me, them) };
+  }
   return view;
 }
 
-function finish(state, winner, reason) {
+export function finish(state, winner, reason) {
   state.status = 'over';
   state.winner = winner;
   state.reason = reason;
 }
 
-function nodeOf(n) {
+export function nodeOf(n) {
   return { pano: n.pano, lat: n.lat, lng: n.lng, links: (n.links || []).map((l) => ({ pano: l.pano, heading: l.heading })) };
 }
 
-function pick(n) {
+export function pick(n) {
   return { pano: n.pano, lat: n.lat, lng: n.lng };
 }
 
@@ -217,7 +239,7 @@ function snapFacing(node, desired) {
 }
 
 // Tiny deterministic PRNG (mulberry32) so both clients would compute identical pings.
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -244,5 +266,6 @@ export function normalizeState(s) {
     intel: { runner: { ...(s.intel?.runner || {}) }, chaser: { ...(s.intel?.chaser || {}) } },
     events: { runner: arr(s.events?.runner), chaser: arr(s.events?.chaser) },
     history: arr(s.history),
+    ...(s.mode === 'duel' ? { hp: { runner: s.hp?.runner ?? 0, chaser: s.hp?.chaser ?? 0 }, standoff: s.standoff || null } : {}),
   };
 }

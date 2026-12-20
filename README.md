@@ -39,6 +39,18 @@ At the end you both get a replay of the whole chase on a map.
 
 All the numbers above are in [`src/engine/rules.js`](src/engine/rules.js), so balancing after a playtest is a one-file change.
 
+## Duel mode
+
+Pick **⚔️ Duel** on the home screen (it works in solo too). Both players hunt each other with the same moves as the chase. The moment you can see each other, it's a **standoff**: you both secretly pick **Shoot**, **Dodge** or **Charge**, and a dramatic close-up shows what happened.
+
+- Shoot beats Charge, Charge beats Dodge, Dodge beats Shoot.
+- Shoot against Shoot or Charge against Charge hurts both of you. Dodge against Dodge means you both dive for cover and go back to hunting, which is your chance to slip away.
+- Catch your opponent from behind and your first strike hits twice as hard.
+- Three hits and you're out. After 40 turns, whoever has more health left wins.
+- Every 4 turns, a radar sweep gives both of you a rough fix on the other.
+
+The rules are in [`src/engine/duel.js`](src/engine/duel.js), and the numbers are under `duel` in `rules.js`. The AI duellist reads your habits and counters your favourite pick about half the time.
+
 ## Solo play against the AI
 
 On the home screen, pick an arena and a role, then choose **Solo vs AI** or **Solo vs sneaky AI**. Solo games run entirely in your browser, so they work without Firebase (Street View still needs your Maps key, or you'll play on the practice grid).

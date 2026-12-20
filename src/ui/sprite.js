@@ -95,5 +95,5 @@ export function renderSprite(layer, view, pov) {
   layer.innerHTML = `<div class="sprite${ghost}" style="left:${p.x - width / 2}px;top:${p.feet - p.height}px;width:${width}px;height:${p.height}px;${flip ? 'transform:scaleX(-1)' : ''}">
       ${figureSvg(oppRole, pose)}
     </div>
-    <div class="sprite-tag${ghost}" style="left:${p.x}px;top:${p.feet - p.height - 26}px">${oppRole === 'runner' ? 'Runner' : 'Chaser'} · ${Math.round(opponent.distance)} m${ghost ? ' · hidden' : ''}</div>`;
+    <div class="sprite-tag${ghost}" style="left:${p.x}px;top:${p.feet - p.height - 26}px">${view.opponentName || (oppRole === 'runner' ? 'Runner' : 'Chaser')} · ${Math.round(opponent.distance)} m${ghost ? ' · hidden' : ''}</div>`;
 }

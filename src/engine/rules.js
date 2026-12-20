@@ -14,6 +14,12 @@ export const RULES = {
   pingEvery: 5, // every N turns the Chaser gets a fuzzy fix on the Runner
   pingEveryFrequent: 3, // ...with the 'exit compass + frequent tip-offs' option on
   pingFuzz: 40, // metres: how far the fuzzy fix can be from the real spot
+  duel: {
+    hits: 3, // hits you can take
+    turnLimit: 40, // then the player with more health left wins
+    pingEvery: 4, // both players get a rough fix on each other this often
+    surpriseAngle: 110, // caught from behind if they face more than this far away from you
+  },
   setup: {
     // Distances from the arena centre (metres) used to place the start points.
     // Runner and Chaser start about 60 m apart (within earshot), exit about 100 m from the Runner.
@@ -21,5 +27,6 @@ export const RULES = {
     runnerFromCentre: 40,
     chaserFromCentre: 45,
     snapRadius: 60,
+    duelFromCentre: 50, // duellists start about 100 m apart, on opposite sides
   },
 };

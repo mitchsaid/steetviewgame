@@ -44,7 +44,7 @@ export function normalizeRoom(room) {
 
 export const DEFAULT_OPTIONS = { clues: true, timer: true, compass: true, story: true };
 
-export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIONS }) {
+export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIONS, mode = 'chase' }) {
   const code = newCode();
   const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
   await t.create(code, {
@@ -53,13 +53,14 @@ export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIO
     status: 'lobby',
     hostId: clientId(),
     options,
+    mode,
     seats: { [seat]: { id: clientId(), name } },
   });
   return code;
 }
 
 /** A one-player room: you take `role`, the AI takes the other seat. */
-export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal', options = DEFAULT_OPTIONS }) {
+export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal', options = DEFAULT_OPTIONS, mode = 'chase' }) {
   const code = newCode();
   const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
   const botRole = seat === 'runner' ? 'chaser' : 'runner';
@@ -70,6 +71,7 @@ export async function createSoloRoom(t, { arena, role, name, difficulty = 'norma
     hostId: clientId(),
     solo: { botRole, difficulty },
     options,
+    mode,
     seats: { [seat]: { id: clientId(), name }, [botRole]: { id: 'bot', name: difficulty === 'hard' ? 'Sneaky AI' : 'AI' } },
   });
   return code;
@@ -99,19 +101,22 @@ export async function startGame(t, code, room, world) {
   const { setup } = RULES;
   const centre = { lat: room.arena.lat, lng: room.arena.lng };
   let nodes = null;
+  const duel = room.mode === 'duel';
   for (let attempt = 0; attempt < 6 && !nodes; attempt++) {
     const b = Math.random() * 360;
     const [escape, runner, chaser] = await Promise.all([
       world.snap(offset(centre, setup.escapeFromCentre, b), setup.snapRadius),
-      world.snap(offset(centre, setup.runnerFromCentre, b + 180), setup.snapRadius),
-      world.snap(offset(centre, setup.chaserFromCentre, b + 90 + (Math.random() < 0.5 ? 0 : 180)), setup.snapRadius),
+      world.snap(offset(centre, duel ? setup.duelFromCentre : setup.runnerFromCentre, b + 180), setup.snapRadius),
+      duel
+        ? world.snap(offset(centre, setup.duelFromCentre, b), setup.snapRadius)
+        : world.snap(offset(centre, setup.chaserFromCentre, b + 90 + (Math.random() < 0.5 ? 0 : 180)), setup.snapRadius),
     ]);
     const distinct = escape && runner && chaser && new Set([escape.pano, runner.pano, chaser.pano]).size === 3;
     if (distinct && runner.links.length && chaser.links.length) nodes = { escape, runner, chaser };
   }
   if (!nodes) throw new Error('Could not find enough Street View coverage here. Try another arena or a busier spot.');
   const pingEvery = room.options?.compass ? RULES.pingEveryFrequent : RULES.pingEvery;
-  const state = createGame({ ...nodes, pingEvery, seed: Math.floor(Math.random() * 1e9) });
+  const state = createGame({ ...nodes, pingEvery, mode: room.mode || 'chase', seed: Math.floor(Math.random() * 1e9) });
   await t.transact(code, (r) => {
     if (r.status === 'playing') return undefined;
     r.state = state;
