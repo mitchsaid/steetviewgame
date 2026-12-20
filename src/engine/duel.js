@@ -12,6 +12,8 @@
 //                   You can only Shoot if you're facing them: whoever is facing away
 //                   must Dodge or Charge that round. After the first exchange you've
 //                   both turned to face each other.
+//                   The standoff goes on, round after round, until someone is out of
+//                   health or you both Dodge (and break away back to the hunt).
 // First to run out of health loses. At the turn limit, more health left wins.
 
 import { RULES } from './rules.js';
@@ -69,7 +71,8 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
       next.phase = 'hunt';
       for (const role of ROLES) events[role].push({ type: 'breakaway' });
     } else {
-      next.standoff = { surprise: null, cantShoot: { runner: false, chaser: false } }; // still face to face
+      next.standoff = { surprise: null, cantShoot: { runner: false, chaser: false }, round: (state.standoff?.round || 1) + 1 }; // still face to face
+      for (const role of ROLES) events[role].push({ type: 'stillStandoff', round: next.standoff.round });
     }
   } else {
     // Hunt: movement and senses, as in the chase.
@@ -110,7 +113,7 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
       const cSurprised = behind(C, R);
       const surprise = rSurprised && !cSurprised ? 'chaser' : cSurprised && !rSurprised ? 'runner' : null;
       next.phase = 'standoff';
-      next.standoff = { surprise, cantShoot: { runner: rSurprised, chaser: cSurprised } };
+      next.standoff = { surprise, cantShoot: { runner: rSurprised, chaser: cSurprised }, round: 1 };
       for (const role of ROLES) {
         const me = next.players[role];
         const them = next.players[other(role)];

@@ -39,9 +39,13 @@ describe('duel', () => {
     const faceSouth = { kind: 'wait', facing: 180 };
     let s = step(duel([0, 0], [0, 4]), wait, faceSouth); // face to face: no surprise
     expect(s.standoff.surprise).toBeNull();
+    expect(s.standoff.round).toBe(1);
+    expect(viewFor(s, 'runner').standoffRound).toBe(1);
     s = step(s, { kind: 'shoot' }, { kind: 'charge' });
     expect(s.hp).toEqual({ runner: 3, chaser: 2 });
     expect(s.phase).toBe('standoff');
+    expect(s.standoff.round).toBe(2);
+    expect(s.events.runner.map((e) => e.type)).toContain('stillStandoff');
     s = step(s, { kind: 'dodge' }, { kind: 'dodge' });
     expect(s.phase).toBe('hunt');
     expect(s.events.runner.map((e) => e.type)).toContain('breakaway');
