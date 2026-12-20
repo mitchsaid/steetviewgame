@@ -111,6 +111,13 @@ const COUNTER = { charge: 'shoot', dodge: 'charge', shoot: 'dodge' }; // what be
 
 // Reads your habits: counters your most common pick some of the time, otherwise mixes it up.
 function duelPick(v, memory, rand) {
+  const choice = duelChoice(v, memory, rand);
+  // Facing away: can't shoot, so pick between the other two (dodge is safest against a shot).
+  if (choice.kind === 'shoot' && v.canShoot === false) return { kind: rand() < 0.6 ? 'dodge' : 'charge' };
+  return choice;
+}
+
+function duelChoice(v, memory, rand) {
   memory.seen ??= { shoot: 0, dodge: 0, charge: 0 };
   for (const e of v.events) if (e.type === 'exchange' && memory.lastCounted !== `${v.turn}`) memory.seen[e.theirs]++;
   memory.lastCounted = `${v.turn}`;

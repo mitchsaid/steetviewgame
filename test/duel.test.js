@@ -64,6 +64,33 @@ describe('duel', () => {
     expect(s.hp.runner).toBe(1);
   });
 
+  it("won't let you shoot while facing away, until you've turned", () => {
+    let s = duel([0, 4], [0, 0]);
+    s.players.runner.facing = 0;
+    s = step(s, wait, { kind: 'wait', facing: 0 });
+    expect(s.standoff.cantShoot).toEqual({ runner: true, chaser: false });
+    expect(isValidAction(s, 'runner', { kind: 'shoot' })).toBe(false);
+    expect(isValidAction(s, 'runner', { kind: 'dodge' })).toBe(true);
+    expect(isValidAction(s, 'chaser', { kind: 'shoot' })).toBe(true);
+    expect(viewFor(s, 'runner').canShoot).toBe(false);
+    expect(s.events.runner.find((e) => e.type === 'standoff').facingAway).toBe(true);
+    // A forced shot counts as a dodge: the chaser's shot misses and the runner fires back.
+    s = step(s, { kind: 'shoot' }, { kind: 'charge' });
+    expect(s.events.runner.find((e) => e.type === 'exchange').mine).toBe('dodge');
+    // Now both face each other, so both can shoot.
+    expect(s.standoff.cantShoot).toEqual({ runner: false, chaser: false });
+    expect(viewFor(s, 'runner').canShoot).toBe(true);
+  });
+
+  it('the bot never shoots while facing away', () => {
+    let s = duel([0, 4], [0, 0]);
+    s.players.runner.facing = 0;
+    s = step(s, wait, { kind: 'wait', facing: 0 });
+    let r = 0.123;
+    const rand = () => (r = (r * 9301 + 0.49297) % 1);
+    for (let i = 0; i < 200; i++) expect(chooseAction(s, 'runner', {}, rand).kind).not.toBe('shoot');
+  });
+
   it('bots can play a duel to the end', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const b = seed * 53;

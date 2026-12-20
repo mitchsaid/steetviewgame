@@ -9,6 +9,9 @@
 //                     same vs same: shoot+shoot and charge+charge hurt both,
 //                     dodge+dodge means you both dive for cover: back to the hunt.
 //                   Catch someone from behind and your first exchange hits twice as hard.
+//                   You can only Shoot if you're facing them: whoever is facing away
+//                   must Dodge or Charge that round. After the first exchange you've
+//                   both turned to face each other.
 // First to run out of health loses. At the turn limit, more health left wins.
 
 import { RULES } from './rules.js';
@@ -56,6 +59,9 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
       });
     }
     next.standoff = null;
+    // Whatever happened, you've both turned to face each other now.
+    next.players.runner = { ...next.players.runner, facing: bearing(next.players.runner, next.players.chaser) };
+    next.players.chaser = { ...next.players.chaser, facing: bearing(next.players.chaser, next.players.runner) };
     if (next.hp.runner === 0 && next.hp.chaser === 0) finish(next, 'draw', 'bothDown');
     else if (next.hp.runner === 0) finish(next, 'chaser', 'shotDown');
     else if (next.hp.chaser === 0) finish(next, 'runner', 'shotDown');
@@ -63,7 +69,7 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
       next.phase = 'hunt';
       for (const role of ROLES) events[role].push({ type: 'breakaway' });
     } else {
-      next.standoff = { surprise: null }; // still face to face
+      next.standoff = { surprise: null, cantShoot: { runner: false, chaser: false } }; // still face to face
     }
   } else {
     // Hunt: movement and senses, as in the chase.
@@ -104,7 +110,7 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
       const cSurprised = behind(C, R);
       const surprise = rSurprised && !cSurprised ? 'chaser' : cSurprised && !rSurprised ? 'runner' : null;
       next.phase = 'standoff';
-      next.standoff = { surprise };
+      next.standoff = { surprise, cantShoot: { runner: rSurprised, chaser: cSurprised } };
       for (const role of ROLES) {
         const me = next.players[role];
         const them = next.players[other(role)];
@@ -113,6 +119,7 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
           distance: Math.round(distance(me, them)),
           dir: relativeDirection(me.facing, bearing(me, them)),
           surprise: surprise ? (surprise === role ? 'mine' : 'theirs') : null,
+          facingAway: next.standoff.cantShoot[role],
         });
       }
     } else if (state.turn % (D.pingEvery || rules.pingEvery) === 0) {

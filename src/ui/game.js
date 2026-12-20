@@ -175,9 +175,10 @@ export class GameScreen {
     }
     const locked = this.myAction();
     if (this.duel && v.phase === 'standoff' && !locked) {
-      el.innerHTML = html`<div class="hint">Face to face! Pick your move. Shoot beats Charge · Charge beats Dodge · Dodge beats Shoot</div>
+      const noShot = v.canShoot === false;
+      el.innerHTML = html`<div class="hint">${noShot ? "You're facing away, so you can't shoot this round. Dodge or Charge!" : 'Face to face! Pick your move. Shoot beats Charge · Charge beats Dodge · Dodge beats Shoot'}</div>
         <div class="act-row combat">
-          <button class="act combat-btn" data-combat="shoot">🔫 Shoot<small>beats Charge</small></button>
+          <button class="act combat-btn" data-combat="shoot" ${noShot ? 'disabled' : ''}>🔫 Shoot<small>${noShot ? 'facing away' : 'beats Charge'}</small></button>
           <button class="act combat-btn" data-combat="dodge">🤸 Dodge<small>beats Shoot</small></button>
           <button class="act combat-btn" data-combat="charge">💥 Charge<small>beats Dodge</small></button>
         </div>`;
@@ -579,12 +580,12 @@ function eventCard(e, role, options = {}, duelName = null) {
   if (duelName) {
     switch (e.type) {
       case 'start':
-        return { cls: 'intro', long: true, title: 'Duel!', text: `Hunt ${esc(them)} through the streets. When you meet, pick <b>Shoot</b>, <b>Dodge</b> or <b>Charge</b>. Get behind them for a double-damage first strike.` };
+        return { cls: 'intro', long: true, title: 'Duel!', text: `Hunt ${esc(them)} through the streets. When you meet, pick <b>Shoot</b>, <b>Dodge</b> or <b>Charge</b>. You can only shoot what you're facing, so get behind them for a double-damage first strike.` };
       case 'standoff':
         return {
           cls: 'hot',
           title: 'STANDOFF!',
-          text: `Face to face with ${esc(them)}, ${e.distance} m ${DIR_PHRASE[e.dir]}.${e.surprise === 'mine' ? ' <b>You caught them from behind: your first strike hits twice as hard!</b>' : e.surprise === 'theirs' ? ' <b>They got the drop on you. Their first strike hits twice as hard!</b>' : ''}`,
+          text: `Face to face with ${esc(them)}, ${e.distance} m ${DIR_PHRASE[e.dir]}.${e.surprise === 'mine' ? ' <b>You caught them from behind: your first strike hits twice as hard!</b>' : e.surprise === 'theirs' ? ' <b>They got the drop on you. Their first strike hits twice as hard!</b>' : ''}${e.facingAway ? " You're facing away: no shooting until you turn." : ''}`,
         };
       case 'breakaway':
         return { cls: 'cool', title: 'Both dive for cover', text: 'Back to the hunt. Slip away, or come back fighting.' };

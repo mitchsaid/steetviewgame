@@ -45,6 +45,7 @@ Pick **⚔️ Duel** on the home screen (it works in solo too). Both players hun
 
 - Shoot beats Charge, Charge beats Dodge, Dodge beats Shoot.
 - Shoot against Shoot or Charge against Charge hurts both of you. Dodge against Dodge means you both dive for cover and go back to hunting, which is your chance to slip away.
+- You can only Shoot if you're facing your opponent. If they appear behind you, you must Dodge or Charge that round; after the first exchange you've both turned to face each other.
 - Catch your opponent from behind and your first strike hits twice as hard.
 - Three hits and you're out. After 40 turns, whoever has more health left wins.
 - Every 4 turns, a radar sweep gives both of you a rough fix on the other.
