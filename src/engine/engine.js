@@ -213,6 +213,7 @@ export function viewFor(state, role) {
     view.hp = { me: state.hp?.[role] ?? 0, them: state.hp?.[other(role)] ?? 0 };
     view.escape = null;
     view.escapeDistance = null;
+    view.standoffRound = state.phase === 'standoff' ? state.standoff?.round || 1 : null;
     view.canShoot = state.phase !== 'standoff' || !state.standoff?.cantShoot?.[role];
     // In a standoff you're face to face.
     if (state.phase === 'standoff' && !view.opponent) view.opponent = { ...them, distance: distance(me, them), bearing: bearing(me, them) };

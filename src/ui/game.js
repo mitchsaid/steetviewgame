@@ -106,6 +106,8 @@ export class GameScreen {
     }
 
     if (room.status === 'lobby') return;
+    // Street View's arrows only make sense while you can walk.
+    this.view.setArrows?.(state.status === 'playing' && !(this.duel && state.phase === 'standoff'));
     this.renderHud();
     this.renderActions();
     this.renderMiniMap();
@@ -150,7 +152,7 @@ export class GameScreen {
     if (this.duel) {
       const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
       senses.push(`<div class="sense hearts">You ${hearts(v.hp.me)}</div><div class="sense hearts">${esc(this.label(other(this.role)))} ${hearts(v.hp.them)}</div>`);
-      if (v.phase === 'standoff') senses.push(`<div class="sense hot">⚔️ STANDOFF · ${Math.round(v.opponent.distance)} m</div>`);
+      if (v.phase === 'standoff') senses.push(`<div class="sense hot">⚔️ STANDOFF · round ${v.standoffRound || 1} · ${Math.round(v.opponent.distance)} m</div>`);
     }
     if (this.duel && v.phase === 'standoff') {
       // shown above
@@ -176,7 +178,7 @@ export class GameScreen {
     const locked = this.myAction();
     if (this.duel && v.phase === 'standoff' && !locked) {
       const noShot = v.canShoot === false;
-      el.innerHTML = html`<div class="hint">${noShot ? "You're facing away, so you can't shoot this round. Dodge or Charge!" : 'Face to face! Pick your move. Shoot beats Charge · Charge beats Dodge · Dodge beats Shoot'}</div>
+      el.innerHTML = html`<div class="hint">${noShot ? "You're facing away, so you can't shoot this round. Dodge or Charge!" : (v.standoffRound > 1 ? `Still face to face: round ${v.standoffRound}. This goes on until someone is out of hearts, or you both Dodge to break away.` : 'Face to face! Pick your move. Shoot beats Charge · Charge beats Dodge · Dodge beats Shoot')}</div>
         <div class="act-row combat">
           <button class="act combat-btn" data-combat="shoot" ${noShot ? 'disabled' : ''}>🔫 Shoot<small>${noShot ? 'facing away' : 'beats Charge'}</small></button>
           <button class="act combat-btn" data-combat="dodge">🤸 Dodge<small>beats Shoot</small></button>
@@ -587,6 +589,8 @@ function eventCard(e, role, options = {}, duelName = null) {
           title: 'STANDOFF!',
           text: `Face to face with ${esc(them)}, ${e.distance} m ${DIR_PHRASE[e.dir]}.${e.surprise === 'mine' ? ' <b>You caught them from behind: your first strike hits twice as hard!</b>' : e.surprise === 'theirs' ? ' <b>They got the drop on you. Their first strike hits twice as hard!</b>' : ''}${e.facingAway ? " You're facing away: no shooting until you turn." : ''}`,
         };
+      case 'stillStandoff':
+        return { cls: 'hot', title: `Standoff, round ${e.round}`, text: `Neither of you backs down. It goes on until someone is out of hearts, or you both <b>Dodge</b> to break away.` };
       case 'breakaway':
         return { cls: 'cool', title: 'Both dive for cover', text: 'Back to the hunt. Slip away, or come back fighting.' };
       case 'ping':

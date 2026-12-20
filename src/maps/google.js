@@ -96,6 +96,10 @@ export async function googleWorld(key) {
     });
     return {
       arrows: true,
+      // Hide the arrows when there's no walking to do (a standoff, game over).
+      setArrows(on) {
+        if (pano.get('linksControl') !== on) pano.setOptions({ linksControl: on });
+      },
       show(n, heading) {
         expected = n.pano;
         if (pano.getPano() !== n.pano) pano.setPano(n.pano);
