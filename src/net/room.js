@@ -42,7 +42,7 @@ export function normalizeRoom(room) {
   return { ...room, seats: room.seats || {}, actions: room.actions || {}, state: room.state ? normalizeState(room.state) : null };
 }
 
-export const DEFAULT_OPTIONS = { clues: true, timer: true, compass: true };
+export const DEFAULT_OPTIONS = { clues: true, timer: true, compass: true, story: true };
 
 export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIONS }) {
   const code = newCode();

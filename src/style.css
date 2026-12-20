@@ -193,3 +193,5 @@ input { font: inherit; }
 .clock.urgent .clock-bar { background: var(--hot); }
 .clock span { position: relative; font-weight: 900; }
 .needle i { width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 24px solid #fff; margin-top: -4px; }
+.story { margin-top: 14px; font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 17px; color: #f3e6c4; }
+.toast { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
