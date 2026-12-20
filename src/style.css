@@ -75,10 +75,11 @@ input { font: inherit; }
 .map-dot { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid #fff; color: #fff; font: 700 11px system-ui; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); pointer-events: none; }
 .map-dot.me { border: 0; box-shadow: none; }
 .map-arrow { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 20px solid; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
-.sprite-layer { pointer-events: none; }
+.sprite-layer { pointer-events: none; overflow: hidden; }
 .vignette { pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45)); }
 .sprite { position: absolute; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5)); animation: appear 0.4s ease-out; }
-.sprite svg { width: 100%; height: 100%; display: block; }
+.sprite svg, .sprite .fig { width: 100%; height: 100%; display: block; }
+.sprite .fig.art { filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.5)); }
 .sprite-tag { position: absolute; transform: translateX(-50%); background: var(--hot); color: #fff; font-weight: 800; font-size: 12px; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
 .offscreen { position: absolute; top: 45%; background: var(--hot); color: #fff; font-weight: 800; padding: 6px 10px; border-radius: 999px; animation: pulse 1s infinite; }
 .offscreen.left { left: 10px; }
@@ -215,6 +216,16 @@ input { font: inherit; }
 @keyframes zoomIn { from { transform: scale(0.5); opacity: 0; } }
 .cs-fig { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
 .cs-fig svg { height: 30vh; width: auto; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.7)); }
+.cs-body { position: relative; display: flex; align-items: flex-end; justify-content: center; }
+.cs-art .cs-body { height: 34vh; }
+.cs-body .fig.art { height: calc(var(--s, 1) * 34vh); width: auto; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.8)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.35)); }
+.cs-body .pose-hit { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); opacity: 0; }
+.cutscene.play .hurt .pose-hit { animation: swapIn 0.01s 1.45s forwards; }
+.cutscene.play .hurt .has-hit .pose-main { animation: swapOut 0.01s 1.45s forwards; }
+@keyframes swapIn { to { opacity: 1; } }
+@keyframes swapOut { to { opacity: 0; } }
+.cs-art .cs-flash { display: none; }
+.cs-art .cs-bullet { top: 24%; }
 .cs-flip { transform: scaleX(-1); }
 .cs-pick { font-weight: 900; font-size: clamp(16px, 3vw, 26px); padding: 4px 12px; border-radius: 999px; background: #fff; color: #14121f; margin-bottom: 10px; opacity: 0; }
 .cutscene.play .cs-pick { animation: popIn 0.35s 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
@@ -222,16 +233,20 @@ input { font: inherit; }
 .cs-name { margin-top: 8px; text-align: center; font-weight: 700; }
 .cs-vs { align-self: center; font-size: clamp(24px, 5vw, 48px); font-weight: 900; color: var(--warm); text-shadow: 0 0 20px rgba(255, 193, 69, 0.6); }
 /* Actions, starting at 1.0 s */
-.cutscene.play .me.charge > svg { animation: chargeR 0.5s 1s ease-in both; }
-.cutscene.play .them.charge .cs-flip { animation: chargeL 0.5s 1s ease-in both; }
+.cutscene.play .me.charge .cs-body { animation: chargeR 0.5s 1s ease-in both; }
+.cutscene.play .them.charge .cs-body { animation: chargeL 0.5s 1s ease-in both; }
 @keyframes chargeR { 60% { transform: translateX(8vw) rotate(8deg); } to { transform: translateX(5vw); } }
 @keyframes chargeL { 60% { transform: scaleX(-1) translateX(8vw) rotate(8deg); } to { transform: scaleX(-1) translateX(5vw); } }
-.cutscene.play .me.away > svg { animation: fleeL 0.8s 1s ease-in both; }
-.cutscene.play .them.away .cs-flip { animation: fleeR 0.8s 1s ease-in both; }
+.cutscene.play .me.away .cs-body { animation: fleeL 0.8s 1s ease-in both; }
+.cutscene.play .them.away .cs-body { animation: fleeR 0.8s 1s ease-in both; }
 @keyframes fleeL { to { transform: translateX(-30vw); opacity: 0; } }
 @keyframes fleeR { to { transform: translateX(30vw); opacity: 0; } }
-.cutscene.play .me.dodge > svg { animation: dodge 0.6s 1s ease-out both; }
-.cutscene.play .them.dodge .cs-flip { animation: dodgeFlip 0.6s 1s ease-out both; }
+.cutscene.play .me.dodge:not(.cs-art) .cs-body { animation: dodge 0.6s 1s ease-out both; }
+.cutscene.play .them.dodge:not(.cs-art) .cs-body { animation: dodgeFlip 0.6s 1s ease-out both; }
+.cutscene.play .me.dodge.cs-art .cs-body { animation: hop 0.6s 1s ease-out both; }
+.cutscene.play .them.dodge.cs-art .cs-body { animation: hopFlip 0.6s 1s ease-out both; }
+@keyframes hop { 40% { transform: translate(-3vw, -5vh); } to { transform: translate(-5vw, 0); } }
+@keyframes hopFlip { 40% { transform: scaleX(-1) translate(-3vw, -5vh); } to { transform: scaleX(-1) translate(-5vw, 0); } }
 @keyframes dodge { 40% { transform: translate(-3vw, -6vh) rotate(-40deg); } to { transform: translate(-4vw, 2vh) rotate(-80deg); } }
 @keyframes dodgeFlip { 40% { transform: scaleX(-1) translate(-3vw, -6vh) rotate(-40deg); } to { transform: scaleX(-1) translate(-4vw, 2vh) rotate(-80deg); } }
 .cs-flash { position: absolute; top: 45%; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(#fff, #ffc145 40%, transparent 70%); opacity: 0; }

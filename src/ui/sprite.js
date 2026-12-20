@@ -2,6 +2,28 @@
 // and drawn from the front, back or side depending on which way they face.
 
 import { angleDiff, bearing } from '../engine/geo.js';
+import { SIZES } from '../art/sizes.js';
+
+// Noir sprites cut from the Nano Banana sheets: src/art/<role>-<pose>.webp.
+const ART = import.meta.glob('../art/*.webp', { eager: true, query: '?url', import: 'default' });
+const STANDING = 300; // px height of a standing figure in the art
+
+export function artUrl(role, pose) {
+  return ART[`../art/${role}-${pose}.webp`] || null;
+}
+
+/** Size of the art for a pose, relative to a standing figure (height 1). */
+export function artScale(role, pose) {
+  const [w, h] = SIZES[`${role}-${pose}`] || [STANDING * 0.5, STANDING];
+  return { w: w / STANDING, h: h / STANDING };
+}
+
+/** The figure for role + pose: the noir art when we have it, otherwise the simple drawing. */
+export function figure(role, pose, cls = '') {
+  const url = artUrl(role, pose);
+  if (url) return `<img class="fig art ${cls}" src="${url}" alt="" draggable="false">`;
+  return figureSvg(role, pose === 'front' || pose === 'back' ? pose : pose === 'aim' ? 'front' : 'side');
+}
 
 const EYE_HEIGHT = 2.5; // metres: Street View cameras sit roughly this high
 const PERSON_HEIGHT = 1.75;
@@ -83,17 +105,25 @@ export function renderSprite(layer, view, pov) {
   const w = layer.clientWidth;
   const h = layer.clientHeight;
   const p = project(pov, w, h, opponent.bearing, opponent.distance);
+  // Right on top of you: keep them on screen rather than towering out of the frame.
+  if (p && p.height > h * 0.85) {
+    p.feet = Math.min(p.feet, h);
+    p.height = h * 0.85;
+  }
   if (!p) {
     const side = angleDiff(pov.heading, opponent.bearing) > 0 ? 'right' : 'left';
     layer.innerHTML = `<div class="offscreen ${side}${opponent.ghost ? ' ghost' : ''}">${side === 'left' ? '◀' : ''} ${Math.round(opponent.distance)} m ${side === 'right' ? '▶' : ''}</div>`;
     return;
   }
-  const { pose, flip } = poseOf(opponent, me);
+  let { pose, flip } = poseOf(opponent, me);
+  // Face to face in a duel standoff: they've drawn on you.
+  if (view.phase === 'standoff' && pose === 'front') pose = 'aim';
   const oppRole = view.role === 'runner' ? 'chaser' : 'runner';
-  const width = p.height * (60 / 175);
+  const sc = artUrl(oppRole, pose) ? artScale(oppRole, pose) : { w: 60 / 175, h: 1 };
+  const width = p.height * sc.w;
   const ghost = opponent.ghost ? ' ghost' : '';
   layer.innerHTML = `<div class="sprite${ghost}" style="left:${p.x - width / 2}px;top:${p.feet - p.height}px;width:${width}px;height:${p.height}px;${flip ? 'transform:scaleX(-1)' : ''}">
-      ${figureSvg(oppRole, pose)}
+      ${figure(oppRole, pose)}
     </div>
     <div class="sprite-tag${ghost}" style="left:${p.x}px;top:${p.feet - p.height - 26}px">${view.opponentName || (oppRole === 'runner' ? 'Runner' : 'Chaser')} · ${Math.round(opponent.distance)} m${ghost ? ' · hidden' : ''}</div>`;
 }
