@@ -5,6 +5,7 @@ import { viewFor, other } from '../engine/engine.js';
 import { angleDiff, bearing, compassName, distance, offset, relativeDirection } from '../engine/geo.js';
 import { submitAction, maybeResolve, rematch } from '../net/room.js';
 import { renderSprite, project } from './sprite.js';
+import { storyLine } from './narration.js';
 import { $, esc, html, toast } from './dom.js';
 import { RULES } from '../engine/rules.js';
 
@@ -365,9 +366,13 @@ export class GameScreen {
 
   showReveal(events, then) {
     const cards = events.map((e) => eventCard(e, this.role, this.options)).filter(Boolean);
+    const state = this.room.state;
+    const story = this.options.story
+      ? storyLine({ role: this.role, events, turn: state.turn, turnLimit: state.turnLimit, escapeDistance: this.v?.escapeDistance ?? null, seed: state.seed })
+      : null;
     if (!cards.length) {
       // Nothing happened: a light toast instead of a card in your face.
-      toast('All quiet. No sign of anyone.', 1600);
+      toast(story || 'All quiet. No sign of anyone.', story ? 2200 : 1600);
       return then?.();
     }
     const el = $('#reveal', this.root);
@@ -376,6 +381,7 @@ export class GameScreen {
       <div class="reveal-title">${head.title}</div>
       <div class="reveal-text">${head.text}</div>
       ${rest.map((c) => `<div class="reveal-sub ${c.cls}"><b>${c.title}</b> ${c.text}</div>`).join('')}
+      ${story ? `<div class="story">${esc(story)}</div>` : ''}
       <div class="reveal-hint">tap to continue</div>
     </div>`;
     el.classList.remove('hidden');

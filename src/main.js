@@ -40,6 +40,7 @@ function modeBanner() {
 const OPTION_INFO = {
   clues: ['🧭 Directional clues', 'Footsteps say how far and which way, the screen edge glows towards the sound, and the arrows say closer or further.'],
   timer: ['⏱ 5-second turns', 'Lock in within 5 seconds of the turn starting, or you wait where you are.'],
+  story: ['📖 Story lines', 'A line of gamebook-style commentary after every turn: "Safe for now...", "A dog starts barking behind you."'],
   compass: ['🚪 Exit compass + more tip-offs', `The Runner gets a compass needle to the exit. The Chaser gets a tip-off every ${RULES.pingEveryFrequent} turns instead of ${RULES.pingEvery}.`],
 };
 
