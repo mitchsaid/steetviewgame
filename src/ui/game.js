@@ -2,9 +2,9 @@
 // the action bar, the reveal after each turn, and the end-of-game replay.
 
 import { viewFor, other } from '../engine/engine.js';
-import { angleDiff, bearing, compassName, distance, relativeDirection } from '../engine/geo.js';
+import { angleDiff, bearing, compassName, distance, offset, relativeDirection } from '../engine/geo.js';
 import { submitAction, maybeResolve, rematch } from '../net/room.js';
-import { renderSprite } from './sprite.js';
+import { renderSprite, project } from './sprite.js';
 import { $, esc, html, toast } from './dom.js';
 import { RULES } from '../engine/rules.js';
 
@@ -27,14 +27,18 @@ export class GameScreen {
       <div class="pano" id="pano"></div>
       <div class="sprite-layer" id="sprites"></div>
       <div class="vignette"></div>
+      <div class="glow hidden" id="glow"></div>
+      <div class="hints" id="hints"></div>
       <header class="hud">
         <div class="badge ${this.role}">${this.role === 'runner' ? '🏃' : '🕵️'} ${ROLE_NAME[this.role]}</div>
         <div class="turn" id="turn"></div>
+        <div class="clock hidden" id="clock"><div class="clock-bar" id="clockBar"></div><span id="clockNum"></span></div>
         <div class="status" id="status"></div>
         <button class="xray ${xrayOn() ? 'on' : ''}" id="xray" title="Playtest aid: show your opponent at all times, even out of sight">👁 Always show opponent</button>
       </header>
       <div class="senses" id="senses"></div>
       <div class="minimap" id="minimap"></div>
+      <div class="exit-compass hidden" id="exitCompass"><div class="needle" id="needle"><i></i></div><small id="exitDist"></small></div>
       <footer class="actions" id="actions"></footer>
       <div class="reveal hidden" id="reveal"></div>
       <div class="end hidden" id="end"></div>
@@ -57,6 +61,11 @@ export class GameScreen {
   destroy() {
     window.removeEventListener('resize', this.onResize);
     clearInterval(this.replayTimer);
+    clearInterval(this.clockTimer);
+  }
+
+  get options() {
+    return this.room?.options || {};
   }
 
   update(room) {
@@ -72,11 +81,14 @@ export class GameScreen {
       this.selected = null;
       // If you can see them, turn to face them so you actually spot them on screen.
       this.view.show(v.me, v.opponent ? v.opponent.bearing : v.me.facing);
+      this.stopClock();
       if (state.status === 'over') {
         this.endShown = true;
         this.showReveal(v.events, () => this.showEnd(state));
       } else if (!first || state.turn === 1) {
-        this.showReveal(v.events);
+        this.showReveal(v.events, () => this.startClock());
+      } else {
+        this.startClock();
       }
     }
 
@@ -85,6 +97,9 @@ export class GameScreen {
     this.renderActions();
     this.renderMiniMap();
     this.paintSprite();
+    this.paintClues();
+    this.paintCompass();
+    if (this.myAction() || state.status !== 'playing') this.stopClock();
 
     // Both moves in? Resolve (either client may do it; the transaction makes it happen once).
     const acts = room.actions?.[`t${state.turn}`];
@@ -119,7 +134,10 @@ export class GameScreen {
 
     const senses = [];
     if (v.sees) senses.push(`<div class="sense hot">👁 ${ROLE_NAME[other(this.role)]} in sight · ${Math.round(v.opponent.distance)} m</div>`);
-    else if (v.heard) senses.push(`<div class="sense warm">👂 Footsteps ${DIR_PHRASE[v.heard.dir]}</div>`);
+    else if (v.heard) {
+      const extra = this.options.clues && v.heard.distance ? ` · ~${roundTo(v.heard.distance, 10)} m ${v.heard.compass}` : '';
+      senses.push(`<div class="sense warm">👂 Footsteps ${DIR_PHRASE[v.heard.dir]}${extra}</div>`);
+    }
     if (this.role === 'runner' && v.escape) {
       senses.push(`<div class="sense escape">🚪 Escape ${v.escapeDistance} m ${compassName(bearing(v.me, v.escape))}</div>`);
     }
@@ -155,7 +173,7 @@ export class GameScreen {
         ${moves
           .map(
             (l) => `<button class="move ${sel?.kind === 'move' && sel.to === l.pano ? 'on' : ''}" data-pano="${esc(l.pano)}" title="Walk ${compassName(l.heading)}">
-              <span class="arrow" style="transform:rotate(${l.rel}deg)">↑</span><small>${compassName(l.heading)}</small></button>`,
+              <span class="arrow" style="transform:rotate(${l.rel}deg)">↑</span><small>${compassName(l.heading)}</small>${this.hintFor(l) ? `<em class="hint-${this.hintFor(l).good ? 'good' : 'bad'}">${this.hintFor(l).text}</em>` : ''}</button>`,
           )
           .join('') || '<span class="muted">Dead end: no streets lead on from here.</span>'}
       </div>`;
@@ -191,6 +209,8 @@ export class GameScreen {
 
   onPov() {
     this.paintSprite();
+    this.paintClues();
+    this.paintCompass();
     // Keep the arrows pointing the right way as you look around.
     if (this.room?.state?.status === 'playing' && !this.myAction()) {
       clearTimeout(this.povTimer);
@@ -223,6 +243,107 @@ export class GameScreen {
     return true;
   }
 
+  // ---------- Experiment: directional clues ----------
+
+  // Is the opponent close enough to sense (seen or heard)? Returns their position.
+  sensedOpponent() {
+    const v = this.v;
+    if (!this.options.clues || !v || (!v.sees && !v.heard) || this.room.state.status !== 'playing') return null;
+    return this.room.state.players[other(this.role)];
+  }
+
+  // Would this step take you closer to or further from them? Green = good for your role.
+  hintFor(link) {
+    const them = this.sensedOpponent();
+    if (!them) return null;
+    const me = this.v.me;
+    const delta = distance(offset(me, 10, link.heading), them) - distance(me, them);
+    if (Math.abs(delta) < 3) return null;
+    const closer = delta < 0;
+    return { text: closer ? 'closer' : 'further', good: closer === (this.role === 'chaser') };
+  }
+
+  paintClues() {
+    const glow = $('#glow', this.root);
+    const hints = $('#hints', this.root);
+    const them = this.sensedOpponent();
+    const pov = this.view.getPov();
+    // Edge glow towards footsteps you can't see.
+    if (them && !this.v.sees) {
+      const d = (angleDiff(pov.heading, bearing(this.v.me, them)) * Math.PI) / 180;
+      const x = 50 + Math.sin(d) * 50;
+      const y = 50 - Math.cos(d) * 50;
+      const strength = Math.max(0.25, 1 - distance(this.v.me, them) / RULES.hearRange);
+      glow.style.background = `radial-gradient(circle at ${x}% ${y}%, rgba(255,193,69,${0.8 * strength}) 0, rgba(255,193,69,0) 55%)`;
+      glow.classList.remove('hidden');
+    } else {
+      glow.classList.add('hidden');
+    }
+    // Closer/further chips under Street View's own arrows.
+    if (!them || !this.view.arrows || this.myAction()) {
+      hints.innerHTML = '';
+      return;
+    }
+    const w = hints.clientWidth;
+    const h = hints.clientHeight;
+    hints.innerHTML = this.v.me.links
+      .map((l) => {
+        const hint = this.hintFor(l);
+        const p = hint && project(pov, w, h, l.heading, 7);
+        return p ? `<div class="hint-chip ${hint.good ? 'good' : 'bad'}" style="left:${p.x}px;top:${p.feet - 70}px">${hint.text === 'closer' ? '▲' : '▼'} ${hint.text}</div>` : '';
+      })
+      .join('');
+  }
+
+  // ---------- Experiment: turn timer ----------
+
+  startClock() {
+    this.stopClock();
+    if (!this.options.timer || this.room?.state?.status !== 'playing' || this.myAction()) return;
+    const turn = this.room.state.turn;
+    const total = 5000;
+    const ends = Date.now() + total;
+    const el = $('#clock', this.root);
+    el.classList.remove('hidden');
+    const tick = () => {
+      const left = ends - Date.now();
+      $('#clockBar', this.root).style.width = `${Math.max(0, (left / total) * 100)}%`;
+      $('#clockNum', this.root).textContent = Math.max(0, Math.ceil(left / 1000));
+      el.classList.toggle('urgent', left < 2000);
+      if (left > 0) return;
+      this.stopClock();
+      if (this.room.state.turn !== turn || this.room.state.status !== 'playing' || this.myAction()) return;
+      // Out of time: lock in whatever you'd picked, otherwise wait facing where you look.
+      const a = this.selected ? { ...this.selected } : { kind: 'wait' };
+      if (a.kind !== 'move') a.facing = Math.round(this.view.getPov().heading);
+      toast(this.selected ? 'Time! Locked in your pick.' : 'Time! You stayed where you were.');
+      submitAction(this.transport, this.code, turn, this.role, a);
+    };
+    tick();
+    this.clockTimer = setInterval(tick, 100);
+  }
+
+  stopClock() {
+    clearInterval(this.clockTimer);
+    this.clockTimer = null;
+    $('#clock', this.root)?.classList.add('hidden');
+  }
+
+  // ---------- Experiment: exit compass ----------
+
+  paintCompass() {
+    const el = $('#exitCompass', this.root);
+    const v = this.v;
+    if (!this.options.compass || this.role !== 'runner' || !v?.escape || this.room.state.status !== 'playing') {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    const rel = angleDiff(this.view.getPov().heading, bearing(v.me, v.escape));
+    $('#needle', this.root).style.transform = `rotate(${rel}deg)`;
+    $('#exitDist', this.root).textContent = `exit ${v.escapeDistance} m`;
+  }
+
   // Playtest aid: reveal the opponent even when the rules say you can't see them.
   withXray(v) {
     if (v.opponent || !xrayOn() || !this.room?.state) return v;
@@ -243,7 +364,7 @@ export class GameScreen {
   // ---------- Reveal ----------
 
   showReveal(events, then) {
-    const cards = events.map((e) => eventCard(e, this.role)).filter(Boolean);
+    const cards = events.map((e) => eventCard(e, this.role, this.options)).filter(Boolean);
     if (!cards.length) {
       // Nothing happened: a light toast instead of a card in your face.
       toast('All quiet. No sign of anyone.', 1600);
@@ -334,7 +455,11 @@ function describe(a, me) {
   return `Waiting, facing ${compassName(a.facing ?? 0)}`;
 }
 
-function eventCard(e, role) {
+function roundTo(n, step) {
+  return Math.max(step, Math.round(n / step) * step);
+}
+
+function eventCard(e, role, options = {}) {
   const them = ROLE_NAME[other(role)];
   switch (e.type) {
     case 'start':
@@ -346,7 +471,9 @@ function eventCard(e, role) {
     case 'lost':
       return { cls: 'cool', title: 'Lost them', text: `The ${them} slipped out of sight.` };
     case 'footsteps':
-      return { cls: 'warm', title: 'Footsteps…', text: `You hear someone ${DIR_PHRASE[e.dir]}, out of sight round a corner.` };
+      return options.clues && e.distance
+        ? { cls: 'warm', title: 'Footsteps…', text: `Someone ${DIR_PHRASE[e.dir]} (${e.compass}), about ${roundTo(e.distance, 10)} m away, out of sight round a corner.` }
+        : { cls: 'warm', title: 'Footsteps…', text: `You hear someone ${DIR_PHRASE[e.dir]}, out of sight round a corner.` };
     case 'watched':
       return { cls: 'warm', title: 'Uneasy…', text: 'You feel like you\'re being watched.' };
     case 'tagMissed':

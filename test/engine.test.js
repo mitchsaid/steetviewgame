@@ -153,6 +153,17 @@ describe('turns', () => {
     expect(distance(s.intel.chaser.ping, s.players.runner)).toBeLessThanOrEqual(40.5);
   });
 
+  it('can ping more often, and footsteps carry distance and compass', () => {
+    let s = createGame({ runner: N(0, -30), chaser: N(30, 30), escape: N(36, 36), seed: 3, pingEvery: 3 });
+    for (let t = 0; t < 3; t++) s = step(s, { kind: 'wait', facing: 0 }, { kind: 'wait', facing: 0 });
+    expect(s.intel.chaser.ping.turn).toBe(3);
+    let f = game([3, 6], [0, 3]);
+    f = step(f, { kind: 'wait', facing: 0 }, { kind: 'wait', facing: 0 });
+    const e = f.events.chaser.find((x) => x.type === 'footsteps');
+    expect(e.distance).toBeGreaterThan(20);
+    expect(e.compass).toBe('north-east');
+  });
+
   it('hides what a player should not know', () => {
     const s = game([0, -30], [30, 30]);
     const v = viewFor(s, 'chaser');

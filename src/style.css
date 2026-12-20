@@ -171,3 +171,25 @@ input { font: inherit; }
 .xray.on { background: #ffc145; color: #2a1a00; border-color: #ffc145; font-weight: 700; }
 .sprite.ghost { opacity: 0.55; filter: grayscale(0.3) drop-shadow(0 0 6px #ffc145); }
 .sprite-tag.ghost, .offscreen.ghost { background: rgba(255, 193, 69, 0.9); color: #2a1a00; }
+.options { display: grid; gap: 8px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; background: #191627; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.opt input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--runner); flex: none; }
+.opt span { display: flex; flex-direction: column; gap: 2px; }
+.opt small { color: var(--muted); font-size: 13px; }
+.options-line { margin: -6px 0 10px; font-size: 13px; }
+.glow { position: absolute; inset: 0; pointer-events: none; z-index: 3; animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.55; } }
+.hints { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.hint-chip { position: absolute; transform: translateX(-50%); padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); }
+.hint-chip.good, .move em.hint-good { background: #14c38e; color: #00281c; }
+.hint-chip.bad, .move em.hint-bad { background: #ff3b6b; color: #fff; }
+.move em { font-style: normal; font-size: 9px; font-weight: 800; padding: 0 5px; border-radius: 999px; margin-top: 1px; }
+.move { height: 72px; }
+.exit-compass { position: absolute; right: 12px; top: calc(56px + min(34vw, 180px) + 10px); width: min(34vw, 180px); display: flex; flex-direction: column; align-items: center; gap: 2px; z-index: 5; pointer-events: none; }
+.needle { width: 54px; height: 54px; border-radius: 50%; background: rgba(20, 195, 142, 0.9); display: grid; place-items: center; border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); transition: transform 0.15s; }
+.exit-compass small { background: rgba(20, 18, 31, 0.8); padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+.clock { position: relative; width: min(180px, 30vw); height: 24px; border-radius: 999px; background: rgba(20, 18, 31, 0.8); overflow: hidden; pointer-events: none; display: grid; place-items: center; }
+.clock-bar { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); transition: width 0.1s linear; }
+.clock.urgent .clock-bar { background: var(--hot); }
+.clock span { position: relative; font-weight: 900; }
+.needle i { width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 24px solid #fff; margin-top: -4px; }
