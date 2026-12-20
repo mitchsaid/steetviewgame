@@ -40,6 +40,10 @@ const LINES = {
     runner: ['Time is running out.', 'Not much longer. Move.', 'The light is fading.'],
     chaser: ['Hurry. They\'re slipping away.', 'Time\'s nearly up.', 'Now or never.'],
   },
+  fled: {
+    runner: ['Footsteps fade into the alleys.', 'A door slams somewhere. The street is empty again.', 'Gone, for now.'],
+    chaser: ['Footsteps fade into the alleys.', 'A door slams somewhere. The street is empty again.', 'Gone, for now.'],
+  },
   stillStandoff: {
     runner: ['Neither of you blinks.', 'Your heart hammers. They\'re still there.', 'The street holds its breath.'],
     chaser: ['Neither of you blinks.', 'Your heart hammers. They\'re still there.', 'The street holds its breath.'],
@@ -50,7 +54,7 @@ const LINES = {
   },
 };
 
-const PRIORITY = ['standoff', 'stillStandoff', 'breakaway', 'tagMissed', 'tagDodged', 'spotted', 'lost', 'footsteps', 'ping', 'pinged'];
+const PRIORITY = ['standoff', 'fled', 'stillStandoff', 'breakaway', 'tagMissed', 'tagDodged', 'spotted', 'lost', 'footsteps', 'ping', 'pinged'];
 
 /** Pick the story line for this turn, or null if there's nothing to say (e.g. game over). */
 export function storyLine({ role, events = [], turn = 1, turnLimit = 30, escapeDistance = null, seed = 1 }) {

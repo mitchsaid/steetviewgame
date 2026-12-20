@@ -19,6 +19,10 @@ export const RULES = {
     turnLimit: 40, // then the player with more health left wins
     pingEvery: 4, // both players get a rough fix on each other this often
     surpriseAngle: 110, // caught from behind if they face more than this far away from you
+    sureShot: 15, // metres: shots always hit this close
+    longShot: 60, // metres: shots hit only minShot of the time this far away (or further)
+    minShot: 0.35,
+    meleeRange: 18, // Charge tackles if you're within this, on the same spot or the next one
   },
   setup: {
     // Distances from the arena centre (metres) used to place the start points.

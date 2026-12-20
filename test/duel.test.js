@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createGame, resolveTurn, nodesNeeded, isValidAction, viewFor } from '../src/engine/engine.js';
-import { exchange } from '../src/engine/duel.js';
+import { exchange, hitChance, combatAction } from '../src/engine/duel.js';
 import { chooseAction } from '../src/engine/bot.js';
 import { createGridWorld } from '../src/maps/gridWorld.js';
 import { offset } from '../src/engine/geo.js';
@@ -37,7 +37,7 @@ describe('duel', () => {
 
   it('deals damage, breaks away on double dodge, and ends at zero health', () => {
     const faceSouth = { kind: 'wait', facing: 180 };
-    let s = step(duel([0, 0], [0, 4]), wait, faceSouth); // face to face: no surprise
+    let s = step(duel([0, 0], [0, 1]), wait, faceSouth); // 10 m, face to face: no surprise
     expect(s.standoff.surprise).toBeNull();
     expect(s.standoff.round).toBe(1);
     expect(viewFor(s, 'runner').standoffRound).toBe(1);
@@ -46,21 +46,69 @@ describe('duel', () => {
     expect(s.phase).toBe('standoff');
     expect(s.standoff.round).toBe(2);
     expect(s.events.runner.map((e) => e.type)).toContain('stillStandoff');
+    s = step(s, { kind: 'charge' }, { kind: 'dodge' }); // close enough to tackle
+    expect(s.hp).toEqual({ runner: 3, chaser: 1 });
     s = step(s, { kind: 'dodge' }, { kind: 'dodge' });
     expect(s.phase).toBe('hunt');
     expect(s.events.runner.map((e) => e.type)).toContain('breakaway');
-    s = step(s, wait, faceSouth); // still in sight: straight back to a standoff
+    s = step(s, wait, faceSouth); // a turn's grace after breaking away
+    expect(s.phase).toBe('hunt');
+    s = step(s, wait, faceSouth); // still in sight: back to a standoff
     expect(s.phase).toBe('standoff');
-    s = step(s, { kind: 'shoot' }, { kind: 'charge' });
     s = step(s, { kind: 'shoot' }, { kind: 'charge' });
     expect(s.status).toBe('over');
     expect(s.winner).toBe('runner');
     expect(s.reason).toBe('shotDown');
   });
 
+  it('misses more often at range', () => {
+    expect(hitChance(10)).toBe(1);
+    expect(hitChance(40)).toBeGreaterThan(hitChance(55));
+    expect(hitChance(80)).toBeCloseTo(0.35);
+    // Over many duels at 40 m, some shots miss and some hit.
+    let hits = 0;
+    let misses = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      let s = createGame({ runner: N(0, 0), chaser: N(0, 4), escape: N(36, 36), seed, mode: 'duel' });
+      s = step(s, wait, { kind: 'wait', facing: 180 });
+      s = step(s, { kind: 'shoot' }, { kind: 'shoot' });
+      const ex = s.events.runner.find((e) => e.type === 'exchange');
+      if (ex.missedMine) misses++;
+      else hits++;
+    }
+    expect(hits).toBeGreaterThan(20);
+    expect(misses).toBeGreaterThan(5);
+  });
+
+  it('charging from range closes the distance instead of tackling', () => {
+    let s = step(duel([0, 0], [0, 4]), wait, { kind: 'wait', facing: 180 }); // 40 m
+    const v = viewFor(s, 'runner');
+    s = step(s, combatAction(v.me, v.opponent, 'charge'), { kind: 'dodge' });
+    expect(s.hp).toEqual({ runner: 3, chaser: 3 });
+    expect(s.players.runner.pano).toBe(W.id(0, 1));
+    expect(s.events.runner.find((e) => e.type === 'exchange').closedMe).toBe(true);
+    expect(s.phase).toBe('standoff');
+  });
+
+  it('fleeing gets you out if they miss, but not if they hit', () => {
+    let s = step(duel([0, 0], [0, 4]), wait, { kind: 'wait', facing: 180 });
+    let v = viewFor(s, 'runner');
+    const escaped = step(s, combatAction(v.me, v.opponent, 'flee'), { kind: 'dodge' });
+    expect(escaped.phase).toBe('hunt');
+    expect(escaped.players.runner.pano).not.toBe(W.id(0, 0));
+    expect(escaped.events.runner.find((e) => e.type === 'fled').who).toBe('me');
+    // Up close, a shot always hits, so the flee fails.
+    s = step(duel([0, 0], [0, 1]), wait, { kind: 'wait', facing: 180 });
+    v = viewFor(s, 'runner');
+    s = step(s, combatAction(v.me, v.opponent, 'flee'), { kind: 'shoot' });
+    expect(s.hp.runner).toBe(2);
+    expect(s.players.runner.pano).toBe(W.id(0, 0));
+    expect(s.phase).toBe('standoff');
+  });
+
   it('hits twice as hard when you catch them from behind', () => {
     // Runner faces north, away from the Chaser coming up from the south.
-    let s = duel([0, 4], [0, 0]);
+    let s = duel([0, 1], [0, 0]);
     s.players.runner.facing = 0;
     s = step(s, wait, { kind: 'wait', facing: 0 });
     expect(s.standoff.surprise).toBe('chaser');

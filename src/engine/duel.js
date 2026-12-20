@@ -2,7 +2,12 @@
 //
 // Phase 'hunt':     move / wait, exactly like the chase (sight, footsteps, tip-offs).
 //                   The moment you can see each other, the game enters a standoff.
-// Phase 'standoff': both secretly pick shoot / dodge / charge.
+// Phase 'standoff': both secretly pick shoot / dodge / charge / flee.
+//                     shoot: the further away they are, the likelier you miss.
+//                     charge: only tackles from the same spot or the next one;
+//                             further away it spends the round closing in.
+//                     flee: step away down a street. If they don't hit you this
+//                           round, you're out of the standoff and back to hunting.
 //                     shoot  beats charge  (you run into the shot)
 //                     charge beats dodge   (you tackle them as they dive)
 //                     dodge  beats shoot   (they miss, you fire back from cover)
@@ -20,7 +25,7 @@ import { RULES } from './rules.js';
 import { ROLES, other, canSee, nodeOf, pick, rng, finish, isValidAction } from './engine.js';
 import { angleDiff, bearing, distance, offset, relativeDirection, compassName } from './geo.js';
 
-export const COMBAT_MOVES = ['shoot', 'dodge', 'charge'];
+export const COMBAT_MOVES = ['shoot', 'dodge', 'charge', 'flee'];
 
 // Damage dealt to [me, them] when I pick `a` and they pick `b`.
 const TABLE = {
@@ -33,6 +38,37 @@ export function exchange(a, b) {
   return TABLE[a]?.[b] || [0, 0];
 }
 
+/** Chance that a shot hits at distance d (metres). */
+export function hitChance(d, rules = RULES) {
+  const D = rules.duel;
+  if (d <= D.sureShot) return 1;
+  const t = Math.min(1, (d - D.sureShot) / (D.longShot - D.sureShot));
+  return 1 - t * (1 - D.minShot);
+}
+
+/** Close enough to tackle: same spot, neighbouring spots, or within melee range. */
+export function adjacent(a, b, rules = RULES) {
+  return a.pano === b.pano || (a.links || []).some((l) => l.pano === b.pano) || (b.links || []).some((l) => l.pano === a.pano) || distance(a, b) <= rules.duel.meleeRange;
+}
+
+/** The action to submit for a standoff pick (Charge and Flee carry the spot they step to). */
+export function combatAction(me, them, kind) {
+  if (kind !== 'charge' && kind !== 'flee') return { kind };
+  const l = them ? stepFor(me, them, kind) : null;
+  return l ? { kind, to: l.pano } : { kind };
+}
+
+/** The neighbouring spot a Charge (towards them) or a Flee (away from them) steps to. */
+export function stepFor(me, them, kind) {
+  const toThem = bearing(me, them);
+  const score = (l) => Math.abs(angleDiff(l.heading, toThem));
+  const links = [...(me.links || [])].sort((x, y) => score(x) - score(y));
+  if (!links.length) return null;
+  if (kind === 'charge') return links[0];
+  // Flee: the street that heads most directly away, as long as it doesn't lead past them.
+  return links[links.length - 1].pano === them.pano ? null : links[links.length - 1];
+}
+
 export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
   const next = structuredClone(state);
   const events = { runner: [], chaser: [] };
@@ -41,34 +77,82 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
   if (state.phase === 'standoff') {
     const pickOf = (role) => (isValidAction(state, role, actions[role]) ? actions[role].kind : 'dodge');
     const picks = { runner: pickOf('runner'), chaser: pickOf('chaser') };
-    const [toRunner, toChaser] = exchange(picks.runner, picks.chaser);
+    const R0 = state.players.runner;
+    const C0 = state.players.chaser;
+    const d = distance(R0, C0);
+    const close = adjacent(R0, C0, rules);
+    const chance = hitChance(d, rules);
     const surprise = state.standoff?.surprise || null; // role that caught the other from behind
-    const dmg = {
-      runner: toRunner * (surprise === 'chaser' ? 2 : 1),
-      chaser: toChaser * (surprise === 'runner' ? 2 : 1),
-    };
-    next.hp = { runner: Math.max(0, state.hp.runner - dmg.runner), chaser: Math.max(0, state.hp.chaser - dmg.chaser) };
+    const rolls = {};
+    const roll = (role) => (rolls[role] ??= rng(state.seed * 104729 + state.turn * 31 + (role === 'runner' ? 1 : 2))() < chance);
+    const dealt = { runner: 0, chaser: 0 }; // damage each role deals
+    const missed = { runner: false, chaser: false }; // fired but missed (range)
+    for (const att of ROLES) {
+      const a = picks[att];
+      const b = picks[other(att)];
+      let hit = false;
+      if (a === 'shoot' && b !== 'dodge') hit = roll(att) || !(missed[att] = true);
+      else if (a === 'dodge' && b === 'shoot') hit = roll(att) || !(missed[att] = true); // fire back from cover
+      else if (a === 'charge' && close && b !== 'shoot') hit = true; // tackle (a shooter stops you)
+      if (hit) dealt[att] = surprise === att ? 2 : 1;
+    }
+    const hurt = { runner: dealt.chaser, chaser: dealt.runner };
+    next.hp = { runner: Math.max(0, state.hp.runner - hurt.runner), chaser: Math.max(0, state.hp.chaser - hurt.chaser) };
+
+    // Movement: an unhurt Flee steps away; a Charge from range steps closer.
+    const fled = {};
+    const closedIn = {};
     for (const role of ROLES) {
+      const me = state.players[role];
+      const them = state.players[other(role)];
+      const kind = picks[role];
+      const wantsStep = (kind === 'flee' && !hurt[role]) || (kind === 'charge' && !close);
+      if (!wantsStep) continue;
+      const to = actions[role]?.to && me.links.some((l) => l.pano === actions[role].to) ? actions[role].to : stepFor(me, them, kind)?.pano;
+      if (!to || !nodes[to]) continue;
+      const link = me.links.find((l) => l.pano === to);
+      next.players[role] = { ...nodeOf(nodes[to]), facing: link.heading };
+      if (kind === 'flee') fled[role] = true;
+      else closedIn[role] = true;
+    }
+    // Everyone who stayed in the fight turns to face the other.
+    for (const role of ROLES) {
+      if (fled[role]) continue;
+      next.players[role] = { ...next.players[role], facing: bearing(next.players[role], next.players[other(role)]) };
+    }
+
+    for (const role of ROLES) {
+      const them = other(role);
       events[role].push({
         type: 'exchange',
         mine: picks[role],
-        theirs: picks[other(role)],
-        hurtMe: dmg[role],
-        hurtThem: dmg[other(role)],
+        theirs: picks[them],
+        hurtMe: hurt[role],
+        hurtThem: hurt[them],
         hpMe: next.hp[role],
-        hpThem: next.hp[other(role)],
+        hpThem: next.hp[them],
+        missedMine: missed[role],
+        missedTheirs: missed[them],
+        fledMe: !!fled[role],
+        fledThem: !!fled[them],
+        closedMe: !!closedIn[role],
+        closedThem: !!closedIn[them],
+        distance: Math.round(d),
+        chance: Math.round(chance * 100),
         surprise: surprise ? (surprise === role ? 'mine' : 'theirs') : null,
       });
     }
     next.standoff = null;
-    // Whatever happened, you've both turned to face each other now.
-    next.players.runner = { ...next.players.runner, facing: bearing(next.players.runner, next.players.chaser) };
-    next.players.chaser = { ...next.players.chaser, facing: bearing(next.players.chaser, next.players.runner) };
     if (next.hp.runner === 0 && next.hp.chaser === 0) finish(next, 'draw', 'bothDown');
     else if (next.hp.runner === 0) finish(next, 'chaser', 'shotDown');
     else if (next.hp.chaser === 0) finish(next, 'runner', 'shotDown');
-    else if (picks.runner === 'dodge' && picks.chaser === 'dodge') {
+    else if (fled.runner || fled.chaser) {
       next.phase = 'hunt';
+      next.grace = state.turn + 1; // one free turn to get out of sight
+      for (const role of ROLES) events[role].push({ type: 'fled', who: fled[role] && fled[other(role)] ? 'both' : fled[role] ? 'me' : 'them' });
+    } else if (picks.runner === 'dodge' && picks.chaser === 'dodge') {
+      next.phase = 'hunt';
+      next.grace = state.turn + 1;
       for (const role of ROLES) events[role].push({ type: 'breakaway' });
     } else {
       next.standoff = { surprise: null, cantShoot: { runner: false, chaser: false }, round: (state.standoff?.round || 1) + 1 }; // still face to face
@@ -90,13 +174,16 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
     const C = next.players.chaser;
     // Ran into each other or into sight: standoff.
     const swapped = R.pano === state.players.chaser.pano && C.pano === state.players.runner.pano;
-    const meet = R.pano === C.pano || swapped || canSee(R, C, rules) || canSee(C, R, rules);
+    // Just broke away? You get one turn's grace to slip out of sight (unless you bump into them).
+    const grace = state.grace && state.turn <= state.grace;
+    const inSight = canSee(R, C, rules) || canSee(C, R, rules);
+    const meet = R.pano === C.pano || swapped || (inSight && !grace);
     for (const role of ROLES) {
       const me = next.players[role];
       const them = next.players[other(role)];
       const intel = (next.intel[role] = { ...state.intel[role] });
       const d = distance(me, them);
-      intel.sees = meet;
+      intel.sees = meet || inSight;
       intel.heard = null;
       if (meet) {
         intel.lastSeen = { lat: them.lat, lng: them.lng, turn: state.turn, facing: them.facing };

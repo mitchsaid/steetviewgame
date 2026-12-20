@@ -388,10 +388,11 @@ function driveBot(code, room) {
   }
   botThinking.add(turnKey);
   const action = chooseAction(state, botRole, botMemory.get(key));
-  // A short pause so it feels like someone is thinking.
+  // Take a moment, like a person would: longer when it's a standoff decision.
+  const think = state.mode === 'duel' && state.phase === 'standoff' ? 2000 + Math.random() * 2500 : 900 + Math.random() * 1600;
   setTimeout(() => {
     submitAction(transport, code, state.turn, botRole, action).finally(() => botThinking.delete(turnKey));
-  }, 500 + Math.random() * 900);
+  }, think);
 }
 
 function renderMissing() {

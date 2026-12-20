@@ -10,6 +10,7 @@
 
 import { viewFor, inLine } from './engine.js';
 import { RULES } from './rules.js';
+import { adjacent, combatAction } from './duel.js';
 import { angleDiff, bearing, distance, normalizeHeading } from './geo.js';
 
 const REL = { ahead: 0, right: 90, behind: 180, left: -90 };
@@ -106,32 +107,38 @@ function runnerPlan(v, memory, rand) {
 
 // ---------- Duel standoff ----------
 
-const BEATS = { shoot: 'charge', charge: 'dodge', dodge: 'shoot' }; // key beats value
-const COUNTER = { charge: 'shoot', dodge: 'charge', shoot: 'dodge' }; // what beats the key
+const COUNTER = { charge: 'shoot', dodge: 'charge', shoot: 'dodge', flee: 'shoot' }; // what beats the key
 
-// Reads your habits: counters your most common pick some of the time, otherwise mixes it up.
 function duelPick(v, memory, rand) {
-  const choice = duelChoice(v, memory, rand);
-  // Facing away: can't shoot, so pick between the other two (dodge is safest against a shot).
-  if (choice.kind === 'shoot' && v.canShoot === false) return { kind: rand() < 0.6 ? 'dodge' : 'charge' };
-  return choice;
+  let kind = duelChoice(v, memory, rand);
+  // Facing away: can't shoot, so pick between the others (dodge is safest against a shot).
+  if (kind === 'shoot' && v.canShoot === false) kind = rand() < 0.6 ? 'dodge' : 'charge';
+  return combatAction(v.me, v.opponent, kind);
 }
 
+// Reads your habits: counters your most common pick some of the time, otherwise
+// plays the odds for the distance and its health.
 function duelChoice(v, memory, rand) {
-  memory.seen ??= { shoot: 0, dodge: 0, charge: 0 };
-  for (const e of v.events) if (e.type === 'exchange' && memory.lastCounted !== `${v.turn}`) memory.seen[e.theirs]++;
+  memory.seen ??= { shoot: 0, dodge: 0, charge: 0, flee: 0 };
+  for (const e of v.events) if (e.type === 'exchange' && memory.lastCounted !== `${v.turn}`) memory.seen[e.theirs] = (memory.seen[e.theirs] || 0) + 1;
   memory.lastCounted = `${v.turn}`;
-  const total = memory.seen.shoot + memory.seen.dodge + memory.seen.charge;
-  if (total >= 2 && rand() < 0.55) {
+  const close = v.opponent ? adjacent(v.me, v.opponent) : true;
+  const total = Object.values(memory.seen).reduce((x, y) => x + y, 0);
+  if (total >= 2 && rand() < 0.5) {
     const favourite = Object.keys(memory.seen).sort((a, b) => memory.seen[b] - memory.seen[a])[0];
-    return { kind: COUNTER[favourite] };
+    const counter = COUNTER[favourite];
+    if (counter !== 'charge' || close) return counter;
   }
-  // Low on health: dodge a bit more often to try to break away.
   const r = rand();
-  if (v.hp?.me === 1) return { kind: r < 0.45 ? 'dodge' : r < 0.75 ? 'shoot' : 'charge' };
-  return { kind: r < 0.4 ? 'shoot' : r < 0.7 ? 'charge' : 'dodge' };
+  const low = v.hp?.me === 1 && v.hp?.them > 1;
+  if (close) {
+    if (low) return r < 0.35 ? 'dodge' : r < 0.6 ? 'flee' : r < 0.85 ? 'shoot' : 'charge';
+    return r < 0.4 ? 'shoot' : r < 0.7 ? 'charge' : r < 0.92 ? 'dodge' : 'flee';
+  }
+  // At range shots often miss: shoot, rush in, or slip away.
+  if (low) return r < 0.45 ? 'flee' : r < 0.7 ? 'dodge' : 'shoot';
+  return r < 0.45 ? 'shoot' : r < 0.75 ? 'charge' : r < 0.9 ? 'dodge' : 'flee';
 }
-void BEATS;
 
 // ---------- helpers ----------
 

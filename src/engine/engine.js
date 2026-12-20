@@ -48,7 +48,8 @@ export function createGame({ runner, chaser, escape, seed = 1, pingEvery, mode =
 
 /** Pano ids whose node data the resolver needs before it can resolve these actions. */
 export function nodesNeeded(actions) {
-  return ROLES.map((r) => actions[r]).filter((a) => a && a.kind === 'move').map((a) => a.to);
+  // Moves, plus a Charge or Flee in a duel standoff, which step to a neighbouring spot.
+  return ROLES.map((r) => actions[r]).filter((a) => a && a.to && ['move', 'charge', 'flee'].includes(a.kind)).map((a) => a.to);
 }
 
 /** Is this a legal action for `role` in `state`? */
