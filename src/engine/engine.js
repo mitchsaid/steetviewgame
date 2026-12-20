@@ -55,7 +55,10 @@ export function nodesNeeded(actions) {
 export function isValidAction(state, role, action) {
   if (!action || !state.players[role]) return false;
   if (state.mode === 'duel') {
-    if (state.phase === 'standoff') return COMBAT_MOVES.includes(action.kind);
+    if (state.phase === 'standoff') {
+      if (action.kind === 'shoot' && state.standoff?.cantShoot?.[role]) return false; // facing away
+      return COMBAT_MOVES.includes(action.kind);
+    }
     if (action.kind === 'tag' || COMBAT_MOVES.includes(action.kind)) return false;
   }
   if (action.kind === 'move') return state.players[role].links.some((l) => l.pano === action.to);
@@ -210,6 +213,7 @@ export function viewFor(state, role) {
     view.hp = { me: state.hp?.[role] ?? 0, them: state.hp?.[other(role)] ?? 0 };
     view.escape = null;
     view.escapeDistance = null;
+    view.canShoot = state.phase !== 'standoff' || !state.standoff?.cantShoot?.[role];
     // In a standoff you're face to face.
     if (state.phase === 'standoff' && !view.opponent) view.opponent = { ...them, distance: distance(me, them), bearing: bearing(me, them) };
   }
