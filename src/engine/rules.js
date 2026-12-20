@@ -12,6 +12,7 @@ export const RULES = {
   catchRange: 6, // metres: ending a turn this close (or on the same spot) is an automatic catch
   escapeRadius: 15, // metres: Runner escapes by ending a turn this close to the escape point
   pingEvery: 5, // every N turns the Chaser gets a fuzzy fix on the Runner
+  pingEveryFrequent: 3, // ...with the 'exit compass + frequent tip-offs' option on
   pingFuzz: 40, // metres: how far the fuzzy fix can be from the real spot
   setup: {
     // Distances from the arena centre (metres) used to place the start points.

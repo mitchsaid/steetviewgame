@@ -15,12 +15,13 @@ export const ROLES = ['runner', 'chaser'];
 export const other = (role) => (role === 'runner' ? 'chaser' : 'runner');
 
 /** Build the opening state from three snapped nodes. `seed` makes pings deterministic. */
-export function createGame({ runner, chaser, escape, seed = 1, rules = RULES }) {
+export function createGame({ runner, chaser, escape, seed = 1, pingEvery, rules = RULES }) {
   const runnerFacing = bearing(runner, escape);
   const chaserFacing = bearing(chaser, runner);
   const state = {
     turn: 1,
     turnLimit: rules.turnLimit,
+    pingEvery: pingEvery || rules.pingEvery,
     seed,
     status: 'playing',
     winner: null,
@@ -118,8 +119,8 @@ export function resolveTurn(state, actions, nodes, rules = RULES) {
       if (wasSeeing) events[role].push({ type: 'lost' });
       if (d <= rules.hearRange) {
         const dir = relativeDirection(me.facing, bearing(me, them));
-        intel.heard = { dir };
-        events[role].push({ type: 'footsteps', dir });
+        intel.heard = { dir, distance: Math.round(d), compass: compassName(bearing(me, them)) };
+        events[role].push({ type: 'footsteps', dir, distance: Math.round(d), compass: compassName(bearing(me, them)) });
       }
     }
     // Were you seen? (Only revealed as a feeling, not a position.)
@@ -127,7 +128,7 @@ export function resolveTurn(state, actions, nodes, rules = RULES) {
   }
 
   // 5. Periodic ping: the Chaser gets a fuzzy fix on the Runner.
-  if (next.status === 'playing' && state.turn % rules.pingEvery === 0) {
+  if (next.status === 'playing' && state.turn % (state.pingEvery || rules.pingEvery) === 0) {
     const rnd = rng(state.seed * 7919 + state.turn);
     const fuzzed = offset(R, rnd() * rules.pingFuzz, rnd() * 360);
     next.intel.chaser.ping = { lat: fuzzed.lat, lng: fuzzed.lng, radius: rules.pingFuzz, turn: state.turn };

@@ -42,7 +42,9 @@ export function normalizeRoom(room) {
   return { ...room, seats: room.seats || {}, actions: room.actions || {}, state: room.state ? normalizeState(room.state) : null };
 }
 
-export async function createRoom(t, { arena, role, name }) {
+export const DEFAULT_OPTIONS = { clues: true, timer: true, compass: true };
+
+export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIONS }) {
   const code = newCode();
   const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
   await t.create(code, {
@@ -50,13 +52,14 @@ export async function createRoom(t, { arena, role, name }) {
     arena,
     status: 'lobby',
     hostId: clientId(),
+    options,
     seats: { [seat]: { id: clientId(), name } },
   });
   return code;
 }
 
 /** A one-player room: you take `role`, the AI takes the other seat. */
-export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal' }) {
+export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal', options = DEFAULT_OPTIONS }) {
   const code = newCode();
   const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
   const botRole = seat === 'runner' ? 'chaser' : 'runner';
@@ -66,6 +69,7 @@ export async function createSoloRoom(t, { arena, role, name, difficulty = 'norma
     status: 'lobby',
     hostId: clientId(),
     solo: { botRole, difficulty },
+    options,
     seats: { [seat]: { id: clientId(), name }, [botRole]: { id: 'bot', name: difficulty === 'hard' ? 'Sneaky AI' : 'AI' } },
   });
   return code;
@@ -106,7 +110,8 @@ export async function startGame(t, code, room, world) {
     if (distinct && runner.links.length && chaser.links.length) nodes = { escape, runner, chaser };
   }
   if (!nodes) throw new Error('Could not find enough Street View coverage here. Try another arena or a busier spot.');
-  const state = createGame({ ...nodes, seed: Math.floor(Math.random() * 1e9) });
+  const pingEvery = room.options?.compass ? RULES.pingEveryFrequent : RULES.pingEvery;
+  const state = createGame({ ...nodes, pingEvery, seed: Math.floor(Math.random() * 1e9) });
   await t.transact(code, (r) => {
     if (r.status === 'playing') return undefined;
     r.state = state;

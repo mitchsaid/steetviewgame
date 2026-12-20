@@ -28,6 +28,12 @@ Each turn you pick one action and lock it in:
 
 At the end you both get a replay of the whole chase on a map.
 
+**Experiments.** Three switches on the home screen change the rules for a new game. All three are on by default, and both players get the same settings:
+
+- *Directional clues:* footsteps tell you roughly how far away they are and in which compass direction. The edge of the screen glows towards the sound, and each move gets a *closer* or *further* tag (green when it's good for your role).
+- *5-second turns:* lock in within 5 seconds of the turn starting. If you don't, you lock in whatever you'd picked, or you wait where you are.
+- *Exit compass + more tip-offs:* the Runner gets a compass needle to the exit, and the Chaser gets a tip-off every 3 turns instead of every 5.
+
 **Playtest aid.** The **👁 Always show opponent** button at the top of the game screen draws your opponent (faded) wherever they are, even out of sight. It only changes your own screen.
 
 All the numbers above are in [`src/engine/rules.js`](src/engine/rules.js), so balancing after a playtest is a one-file change.

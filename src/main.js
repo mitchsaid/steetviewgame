@@ -1,7 +1,7 @@
 import { config, usePractice, useLocalRooms } from './config.js';
 import { ARENAS, arenaById } from './arenas.js';
 import { firebaseTransport, localTransport } from './net/transport.js';
-import { createRoom, joinRoom, seatOf, normalizeRoom, startGame, clientId, createSoloRoom, submitAction } from './net/room.js';
+import { createRoom, joinRoom, seatOf, normalizeRoom, startGame, clientId, createSoloRoom, submitAction, DEFAULT_OPTIONS } from './net/room.js';
 import { chooseAction } from './engine/bot.js';
 import { googleWorld } from './maps/google.js';
 import { practiceWorld } from './maps/practice.js';
@@ -35,6 +35,25 @@ function modeBanner() {
   if (usePractice) notes.push('<b>Practice streets:</b> no Maps key set, so you\'re playing on a made-up grid.');
   if (useLocalRooms) notes.push('<b>Local rooms:</b> no Firebase set up, so both players must be tabs in this same browser.');
   return notes.length ? `<div class="mode-banner">${notes.join('<br>')} See the README to go online.</div>` : '';
+}
+
+const OPTION_INFO = {
+  clues: ['🧭 Directional clues', 'Footsteps say how far and which way, the screen edge glows towards the sound, and the arrows say closer or further.'],
+  timer: ['⏱ 5-second turns', 'Lock in within 5 seconds of the turn starting, or you wait where you are.'],
+  compass: ['🚪 Exit compass + more tip-offs', `The Runner gets a compass needle to the exit. The Chaser gets a tip-off every ${RULES.pingEveryFrequent} turns instead of ${RULES.pingEvery}.`],
+};
+
+function savedOptions() {
+  try {
+    return { ...DEFAULT_OPTIONS, ...JSON.parse(localStorage.getItem('sc:options') || '{}') };
+  } catch {
+    return { ...DEFAULT_OPTIONS };
+  }
+}
+
+function optionsLine(options) {
+  const on = Object.keys(OPTION_INFO).filter((k) => options?.[k]);
+  return on.length ? on.map((k) => OPTION_INFO[k][0]).join(' · ') : 'No experiments on';
 }
 
 function savedName() {
@@ -79,6 +98,13 @@ function renderHome() {
           <button class="role on" data-role="random"><b>🎲 Random</b><span>Let fate decide.</span></button>
         </div>
 
+        <h3>Experiments</h3>
+        <div class="options">
+          ${Object.entries(OPTION_INFO)
+            .map(([k, [title, text]]) => `<label class="opt"><input type="checkbox" data-opt="${k}" ${savedOptions()[k] ? 'checked' : ''}/><span><b>${title}</b><small>${text}</small></span></label>`)
+            .join('')}
+        </div>
+
         <button id="create" class="primary big">Create game</button>
         <div class="solo">
           <p>No one to play with? Try it against the computer, using the arena and role above.</p>
@@ -118,6 +144,11 @@ function renderHome() {
       }
     }),
   );
+  app.querySelectorAll('[data-opt]').forEach((c) =>
+    c.addEventListener('change', () => {
+      localStorage.setItem('sc:options', JSON.stringify({ ...savedOptions(), [c.dataset.opt]: c.checked }));
+    }),
+  );
   app.querySelectorAll('.role').forEach((b) =>
     b.addEventListener('click', () => {
       app.querySelectorAll('.role').forEach((x) => x.classList.toggle('on', x === b));
@@ -144,7 +175,7 @@ function renderHome() {
     const name = playerName('Player 1');
     e.target.disabled = true;
     try {
-      const code = await createRoom(onlineTransport, { arena, role, name });
+      const code = await createRoom(onlineTransport, { arena, role, name, options: savedOptions() });
       history.pushState({}, '', `?room=${code}${keepFlags()}`);
       enterRoom(code);
     } catch (err) {
@@ -157,7 +188,7 @@ function renderHome() {
       const arena = chosenArena();
       if (!arena) return;
       const name = playerName('You');
-      const code = await createSoloRoom(soloTransport, { arena, role, name, difficulty: b.dataset.solo });
+      const code = await createSoloRoom(soloTransport, { arena, role, name, difficulty: b.dataset.solo, options: savedOptions() });
       history.pushState({}, '', `?room=${code}&solo${keepFlags()}`);
       enterRoom(code, { solo: true });
     }),
@@ -260,6 +291,7 @@ function renderLobby(code, room, seat) {
       ${modeBanner()}
       <section class="card lobby">
         <p class="arena-line">${esc(room.arena.name)} <small>${esc(room.arena.place)}</small></p>
+        <p class="muted options-line">${esc(optionsLine(room.options))}</p>
         <ul class="seats">${seatLine('runner', '🏃 Runner')}${seatLine('chaser', '🕵️ Chaser')}</ul>
         ${ready ? '' : html`<p>Send this link to your opponent:</p>
           <div class="share"><input readonly value="${esc(link)}" id="link" /><button id="copy">Copy</button></div>
