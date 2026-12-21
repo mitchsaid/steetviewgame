@@ -323,3 +323,7 @@ input { font: inherit; }
 .finale.play .fn-stats { animation: fadeUp 0.8s 5s both; }
 .fn-hint { margin-top: 10px; font-size: 12px; color: #6d6d6d; opacity: 0; }
 .finale.play .fn-hint { animation: fadeUp 0.8s 5.6s both; }
+.fn-body .pose-down { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); opacity: 0; }
+.finale.play .fn-fig.falls.has-down .fn-body { animation: none; }
+.finale.play .has-down .pose-hit { animation: swapIn 0.01s 1.5s forwards, swapOut 0.4s 2.7s forwards; }
+.finale.play .has-down .pose-down { animation: swapIn 0.4s 2.7s forwards; }

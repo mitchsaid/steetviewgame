@@ -9,7 +9,7 @@ const ART = import.meta.glob('../art/*.webp', { eager: true, query: '?url', impo
 const STANDING = 300; // px height of a standing figure in the art
 
 // Knife poses fall back to the closest gun-sheet pose until their own art exists.
-const STAND_IN = { slash: 'charge', lunge: 'charge', parry: 'side', creep: 'side', hold: 'front', slip: 'flee', 'knife-ready': 'front' };
+const STAND_IN = { slash: 'charge', lunge: 'charge', parry: 'side', creep: 'side', hold: 'front', slip: 'flee', 'knife-ready': 'front', 'knife-hit': 'hit' };
 
 function artKey(role, pose) {
   if (ART[`../art/${role}-${pose}.webp`]) return `${role}-${pose}`;
@@ -128,6 +128,7 @@ export function renderSprite(layer, view, pov) {
   let { pose, flip } = poseOf(opponent, me);
   // Face to face in a duel standoff: they've drawn on you.
   if (view.phase === 'standoff' && pose === 'front') pose = view.weapon === 'knife' ? 'knife-ready' : 'aim';
+  if (view.phase === 'standoff' && pose === 'side' && view.weapon === 'knife') pose = 'creep';
   const oppRole = view.role === 'runner' ? 'chaser' : 'runner';
   const sc = artUrl(oppRole, pose) ? artScale(oppRole, pose) : { w: 60 / 175, h: 1 };
   const width = p.height * sc.w;
