@@ -50,6 +50,14 @@ Pick **⚔️ Duel** on the home screen (it works in solo too). Both players hun
 - Shoot against Shoot or Charge against Charge hurts both of you. Dodge against Dodge means you both dive for cover and go back to hunting.
 - You can only Shoot if you're facing your opponent. If they appear behind you, you must Dodge or Charge that round; after the first exchange you've both turned to face each other.
 - Catch your opponent from behind and your first strike hits twice as hard.
+
+**🔪 Knife duel** is a variation: pick it on the home screen instead of the gun duel. The hunt is the same, but when you spot each other you **stalk**. Each round you both secretly pick:
+
+- **Creep in:** step one spot closer.
+- **Hold:** stay put. If they walk into reach while you wait, you get the edge: when you'd both draw blood next round, only your blade lands.
+- **Slip off:** step one spot away. If they didn't creep after you, you're out of the standoff and back to hunting.
+
+Once you're on the same spot or the next one, it's blades: **Slash** beats Lunge, **Lunge** beats Parry, **Parry** beats Slash. Slash against Slash or Lunge against Lunge cuts you both. Three cuts and you're out. Until the knife art is made, the knife poses borrow the closest gun-sheet poses.
 - Three hits and you're out. After 40 turns, whoever has more health left wins.
 - Every 4 turns, a radar sweep gives both of you a rough fix on the other.
 

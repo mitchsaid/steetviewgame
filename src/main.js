@@ -57,6 +57,13 @@ function optionsLine(options) {
   return on.length ? on.map((k) => OPTION_INFO[k][0]).join(' · ') : 'No experiments on';
 }
 
+// The home screen's three choices map to a room mode plus, for duels, a weapon.
+function gameMode(choice) {
+  if (choice === 'knife') return { mode: 'duel', weapon: 'knife' };
+  if (choice === 'duel') return { mode: 'duel', weapon: 'gun' };
+  return { mode: 'chase' };
+}
+
 function savedName() {
   return localStorage.getItem('sc:name') || '';
 }
@@ -85,7 +92,8 @@ function renderHome() {
         <h3>Game</h3>
         <div class="roles modes">
           <button class="mode ${mode === 'chase' ? 'on' : ''}" data-mode="chase"><b>🏃 Chase</b><span>One runs for the exit, one hunts them down.</span></button>
-          <button class="mode ${mode === 'duel' ? 'on' : ''}" data-mode="duel"><b>⚔️ Duel</b><span>Both hunt. When you meet: Shoot, Dodge or Charge. Three hits and you're out.</span></button>
+          <button class="mode ${mode === 'duel' ? 'on' : ''}" data-mode="duel"><b>🔫 Gun duel</b><span>Both hunt. When you meet: Shoot, Dodge, Charge or Flee. Three hits and you're out.</span></button>
+          <button class="mode ${mode === 'knife' ? 'on' : ''}" data-mode="knife"><b>🔪 Knife duel</b><span>Stalk each other: creep in, hold, or slip away. Within reach: Slash, Parry or Lunge.</span></button>
         </div>
 
         <h3>Pick an arena</h3>
@@ -99,7 +107,7 @@ function renderHome() {
         </div>
         <div id="picker" class="picker hidden"></div>
 
-        <div id="roleSection" class="${mode === 'duel' ? 'hidden' : ''}">
+        <div id="roleSection" class="${mode !== 'chase' ? 'hidden' : ''}">
         <h3>Your role</h3>
         <div class="roles">
           <button class="role" data-role="runner"><b>🏃 Runner</b><span>Reach the hidden escape point.</span></button>
@@ -159,7 +167,7 @@ function renderHome() {
       mode = b.dataset.mode;
       localStorage.setItem('sc:mode', mode);
       app.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
-      $('#roleSection').classList.toggle('hidden', mode === 'duel');
+      $('#roleSection').classList.toggle('hidden', mode !== 'chase');
     }),
   );
   app.querySelectorAll('[data-opt]').forEach((c) =>
@@ -193,7 +201,7 @@ function renderHome() {
     const name = playerName('Player 1');
     e.target.disabled = true;
     try {
-      const code = await createRoom(onlineTransport, { arena, role: mode === 'duel' ? 'random' : role, name, options: savedOptions(), mode });
+      const code = await createRoom(onlineTransport, { arena, role: mode !== 'chase' ? 'random' : role, name, options: savedOptions(), ...gameMode(mode) });
       history.pushState({}, '', `?room=${code}${keepFlags()}`);
       enterRoom(code);
     } catch (err) {
@@ -206,7 +214,7 @@ function renderHome() {
       const arena = chosenArena();
       if (!arena) return;
       const name = playerName('You');
-      const code = await createSoloRoom(soloTransport, { arena, role: mode === 'duel' ? 'random' : role, name, difficulty: b.dataset.solo, options: savedOptions(), mode });
+      const code = await createSoloRoom(soloTransport, { arena, role: mode !== 'chase' ? 'random' : role, name, difficulty: b.dataset.solo, options: savedOptions(), ...gameMode(mode) });
       history.pushState({}, '', `?room=${code}&solo${keepFlags()}`);
       enterRoom(code, { solo: true });
     }),
@@ -315,13 +323,15 @@ function renderLobby(code, room, seat) {
           <div class="share"><input readonly value="${esc(link)}" id="link" /><button id="copy">Copy</button></div>
           <p class="muted">Room code <b>${code}</b></p>`}
         ${isHost
-          ? `<button id="start" class="primary big" ${ready ? '' : 'disabled'}>${ready ? (room.mode === 'duel' ? 'Start the duel' : 'Start the chase') : 'Waiting for opponent…'}</button>`
+          ? `<button id="start" class="primary big" ${ready ? '' : 'disabled'}>${ready ? (room.mode === 'duel' ? (room.weapon === 'knife' ? 'Start the knife duel' : 'Start the duel') : 'Start the chase') : 'Waiting for opponent…'}</button>`
           : `<p class="muted">${ready ? 'Waiting for the host to start…' : ''}</p>`}
         <p class="error hidden" id="err"></p>
       </section>
       <section class="card rules">
         ${room.mode === 'duel'
-          ? `<h3>Duel</h3><p>Hunt each other through the streets. When you come face to face, you both secretly pick <b>Shoot</b>, <b>Dodge</b> or <b>Charge</b>. Shoot beats Charge, Charge beats Dodge, Dodge beats Shoot. Catch them from behind and your first strike hits twice as hard. Three hits and you're out.</p>`
+          ? room.weapon === 'knife'
+            ? `<h3>Knife duel</h3><p>Hunt each other through the streets. When you spot each other, you stalk: each round you secretly <b>Creep in</b>, <b>Hold</b> or <b>Slip off</b>. Slip off while they don't follow and you're gone. Hold while they walk into reach and you get the edge. Within reach it's blades: <b>Slash</b> beats Lunge, <b>Lunge</b> beats Parry, <b>Parry</b> beats Slash. Three cuts and you're out.</p>`
+            : `<h3>Gun duel</h3><p>Hunt each other through the streets. When you come face to face, you both secretly pick <b>Shoot</b>, <b>Dodge</b>, <b>Charge</b> or <b>Flee</b>. Shoot beats Charge, Charge beats Dodge, Dodge beats Shoot. Catch them from behind and your first strike hits twice as hard. Three hits and you're out.</p>`
           : `<h3>${seat === 'runner' ? 'You are the Runner' : 'You are the Chaser'}</h3>`}
         <p class="${room.mode === 'duel' ? 'hidden' : ''}">${seat === 'runner'
           ? 'Only you know where the escape point is. Get there before turn ' + RULES.turnLimit + ' without being tagged. Use corners to break line of sight.'

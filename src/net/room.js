@@ -44,7 +44,7 @@ export function normalizeRoom(room) {
 
 export const DEFAULT_OPTIONS = { clues: true, timer: true, compass: true, story: true };
 
-export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIONS, mode = 'chase' }) {
+export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIONS, mode = 'chase', weapon = 'gun' }) {
   const code = newCode();
   const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
   await t.create(code, {
@@ -54,13 +54,14 @@ export async function createRoom(t, { arena, role, name, options = DEFAULT_OPTIO
     hostId: clientId(),
     options,
     mode,
+    weapon,
     seats: { [seat]: { id: clientId(), name } },
   });
   return code;
 }
 
 /** A one-player room: you take `role`, the AI takes the other seat. */
-export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal', options = DEFAULT_OPTIONS, mode = 'chase' }) {
+export async function createSoloRoom(t, { arena, role, name, difficulty = 'normal', options = DEFAULT_OPTIONS, mode = 'chase', weapon = 'gun' }) {
   const code = newCode();
   const seat = role === 'random' ? (Math.random() < 0.5 ? 'runner' : 'chaser') : role;
   const botRole = seat === 'runner' ? 'chaser' : 'runner';
@@ -72,6 +73,7 @@ export async function createSoloRoom(t, { arena, role, name, difficulty = 'norma
     solo: { botRole, difficulty },
     options,
     mode,
+    weapon,
     seats: { [seat]: { id: clientId(), name }, [botRole]: { id: 'bot', name: difficulty === 'hard' ? 'Sneaky AI' : 'AI' } },
   });
   return code;
@@ -116,7 +118,7 @@ export async function startGame(t, code, room, world) {
   }
   if (!nodes) throw new Error('Could not find enough Street View coverage here. Try another arena or a busier spot.');
   const pingEvery = room.options?.compass ? RULES.pingEveryFrequent : RULES.pingEvery;
-  const state = createGame({ ...nodes, pingEvery, mode: room.mode || 'chase', seed: Math.floor(Math.random() * 1e9) });
+  const state = createGame({ ...nodes, pingEvery, mode: room.mode || 'chase', weapon: room.weapon || 'gun', seed: Math.floor(Math.random() * 1e9) });
   await t.transact(code, (r) => {
     if (r.status === 'playing') return undefined;
     r.state = state;

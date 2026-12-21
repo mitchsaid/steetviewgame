@@ -156,4 +156,63 @@ describe('duel', () => {
       expect(['runner', 'chaser', 'draw']).toContain(s.winner);
     }
   });
+
+  describe('knife variation', () => {
+    const knife = (a, b) => createGame({ runner: N(...a), chaser: N(...b), escape: N(36, 36), seed: 5, mode: 'duel', weapon: 'knife' });
+    const faceSouth = { kind: 'wait', facing: 180 };
+    const act = (s, role, kind) => {
+      const v = viewFor(s, role);
+      return combatAction(v.me, v.opponent, kind);
+    };
+
+    it('stalks at range, then switches to blades within reach', () => {
+      let s = step(knife([0, 0], [0, 4]), wait, faceSouth); // 40 m
+      expect(s.phase).toBe('standoff');
+      expect(viewFor(s, 'runner').knifeClose).toBe(false);
+      expect(isValidAction(s, 'runner', { kind: 'slash' })).toBe(false);
+      expect(isValidAction(s, 'runner', { kind: 'shoot' })).toBe(false);
+      s = step(s, act(s, 'runner', 'creep'), act(s, 'chaser', 'creep'));
+      expect(s.hp).toEqual({ runner: 3, chaser: 3 });
+      expect(s.players.runner.pano).toBe(W.id(0, 1));
+      expect(s.players.chaser.pano).toBe(W.id(0, 3));
+      s = step(s, act(s, 'runner', 'creep'), { kind: 'hold' }); // walks into reach of a waiting blade
+      expect(viewFor(s, 'runner').knifeClose).toBe(true);
+      expect(s.standoff.edge).toBe('chaser');
+      expect(isValidAction(s, 'runner', { kind: 'creep' })).toBe(false);
+      // Both slash: only the one who held their ground draws blood.
+      s = step(s, { kind: 'slash' }, { kind: 'slash' });
+      expect(s.hp).toEqual({ runner: 2, chaser: 3 });
+      // Slash beats Lunge, Lunge beats Parry, Parry beats Slash.
+      s = step(s, { kind: 'lunge' }, { kind: 'slash' });
+      expect(s.hp).toEqual({ runner: 1, chaser: 3 });
+      s = step(s, { kind: 'lunge' }, { kind: 'parry' });
+      expect(s.hp).toEqual({ runner: 1, chaser: 2 });
+      s = step(s, { kind: 'slash' }, { kind: 'parry' });
+      expect(s.status).toBe('over');
+      expect(s.winner).toBe('chaser');
+    });
+
+    it('slipping off escapes unless they follow', () => {
+      const s = step(knife([0, 0], [0, 4]), wait, faceSouth);
+      const away = step(s, act(s, 'runner', 'slip'), { kind: 'hold' });
+      expect(away.phase).toBe('hunt');
+      expect(away.events.runner.find((e) => e.type === 'fled').who).toBe('me');
+      const followed = step(s, act(s, 'runner', 'slip'), act(s, 'chaser', 'creep'));
+      expect(followed.phase).toBe('standoff');
+    });
+
+    it('bots can play a knife duel to the end', () => {
+      for (let seed = 1; seed <= 15; seed++) {
+        const b = seed * 53;
+        let s = createGame({ runner: W.snap(offset(centre, 50, b), 60), chaser: W.snap(offset(centre, 50, b + 180), 60), escape: N(36, 36), seed, mode: 'duel', weapon: 'knife' });
+        const mem = { runner: { centre }, chaser: { centre } };
+        while (s.status === 'playing') {
+          const a = { runner: chooseAction(s, 'runner', mem.runner), chaser: chooseAction(s, 'chaser', mem.chaser) };
+          for (const r of ['runner', 'chaser']) expect(isValidAction(s, r, a[r])).toBe(true);
+          s = resolveTurn(s, a, Object.fromEntries(nodesNeeded(a).map((p) => [p, W.node(p)])));
+        }
+        expect(['runner', 'chaser', 'draw']).toContain(s.winner);
+      }
+    });
+  });
 });

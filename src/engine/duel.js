@@ -27,6 +27,24 @@ import { angleDiff, bearing, distance, offset, relativeDirection, compassName } 
 
 export const COMBAT_MOVES = ['shoot', 'dodge', 'charge', 'flee'];
 
+// Knife duel: at range you stalk (creep in / hold / slip off); up close it's blades.
+export const STALK_MOVES = ['creep', 'hold', 'slip'];
+export const BLADE_MOVES = ['slash', 'parry', 'lunge'];
+export const KNIFE_MOVES = [...STALK_MOVES, ...BLADE_MOVES];
+
+/** The moves on offer in a knife standoff right now: blades within reach, stalking otherwise. */
+export function knifeMoves(state, rules = RULES) {
+  const { runner, chaser } = state.players;
+  return adjacent(runner, chaser, rules) ? BLADE_MOVES : STALK_MOVES;
+}
+
+// Damage dealt to [me, them] with blades: Slash beats Lunge, Lunge beats Parry, Parry beats Slash.
+const BLADES = {
+  slash: { slash: [1, 1], lunge: [0, 1], parry: [1, 0] },
+  lunge: { lunge: [1, 1], parry: [0, 1], slash: [1, 0] },
+  parry: { parry: [0, 0], slash: [0, 1], lunge: [1, 0] },
+};
+
 // Damage dealt to [me, them] when I pick `a` and they pick `b`.
 const TABLE = {
   shoot: { shoot: [1, 1], charge: [0, 1], dodge: [1, 0] },
@@ -53,8 +71,8 @@ export function adjacent(a, b, rules = RULES) {
 
 /** The action to submit for a standoff pick (Charge and Flee carry the spot they step to). */
 export function combatAction(me, them, kind) {
-  if (kind !== 'charge' && kind !== 'flee') return { kind };
-  const l = them ? stepFor(me, them, kind) : null;
+  if (!['charge', 'flee', 'creep', 'slip'].includes(kind)) return { kind };
+  const l = them ? stepFor(me, them, kind === 'creep' ? 'charge' : kind === 'slip' ? 'flee' : kind) : null;
   return l ? { kind, to: l.pano } : { kind };
 }
 
@@ -74,7 +92,9 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
   const events = { runner: [], chaser: [] };
   const D = rules.duel;
 
-  if (state.phase === 'standoff') {
+  if (state.phase === 'standoff' && state.weapon === 'knife') {
+    resolveKnifeStandoff(state, next, actions, nodes, events, rules);
+  } else if (state.phase === 'standoff') {
     const pickOf = (role) => (isValidAction(state, role, actions[role]) ? actions[role].kind : 'dodge');
     const picks = { runner: pickOf('runner'), chaser: pickOf('chaser') };
     const R0 = state.players.runner;
@@ -236,4 +256,95 @@ export function resolveDuelTurn(state, actions, nodes, rules = RULES) {
   next.history = [...(state.history || []), { turn: state.turn, runner: pick(next.players.runner), chaser: pick(next.players.chaser) }];
   if (next.status === 'playing') next.turn = state.turn + 1;
   return next;
+}
+
+function resolveKnifeStandoff(state, next, actions, nodes, events, rules) {
+  const moves = knifeMoves(state, rules);
+  const close = moves === BLADE_MOVES;
+  const fallback = close ? 'parry' : 'hold';
+  const pickOf = (role) => (isValidAction(state, role, actions[role]) ? actions[role].kind : fallback);
+  const picks = { runner: pickOf('runner'), chaser: pickOf('chaser') };
+  const surprise = state.standoff?.surprise || null;
+  const edge = state.standoff?.edge || null;
+
+  if (close) {
+    const [toR, toC] = BLADES[picks.runner][picks.chaser];
+    let dealt = { runner: toC, chaser: toR }; // damage each role deals
+    // Held your ground as they walked in: if you'd both draw blood, only yours lands.
+    if (edge && dealt.runner && dealt.chaser) dealt = { ...dealt, [other(edge)]: 0 };
+    for (const role of ROLES) if (dealt[role] && surprise === role) dealt[role] = 2;
+    const hurt = { runner: dealt.chaser, chaser: dealt.runner };
+    next.hp = { runner: Math.max(0, state.hp.runner - hurt.runner), chaser: Math.max(0, state.hp.chaser - hurt.chaser) };
+    for (const role of ROLES) {
+      next.players[role] = { ...next.players[role], facing: bearing(next.players[role], next.players[other(role)]) };
+    }
+    for (const role of ROLES) {
+      const them = other(role);
+      events[role].push({
+        type: 'exchange', weapon: 'knife',
+        mine: picks[role], theirs: picks[them],
+        hurtMe: hurt[role], hurtThem: hurt[them],
+        hpMe: next.hp[role], hpThem: next.hp[them],
+        edge: edge ? (edge === role ? 'mine' : 'theirs') : null,
+        surprise: surprise ? (surprise === role ? 'mine' : 'theirs') : null,
+        distance: Math.round(distance(state.players.runner, state.players.chaser)),
+      });
+    }
+    next.standoff = null;
+    if (next.hp.runner === 0 && next.hp.chaser === 0) finish(next, 'draw', 'bothDown');
+    else if (next.hp.runner === 0) finish(next, 'chaser', 'shotDown');
+    else if (next.hp.chaser === 0) finish(next, 'runner', 'shotDown');
+    else {
+      next.standoff = { surprise: null, edge: null, round: (state.standoff?.round || 1) + 1 };
+      for (const role of ROLES) events[role].push({ type: 'stillStandoff', round: next.standoff.round, knife: true });
+    }
+    return;
+  }
+
+  // Stalking: nobody can reach anybody yet. Creep steps closer, Slip steps away, Hold stands.
+  const moved = {};
+  for (const role of ROLES) {
+    const kind = picks[role];
+    if (kind === 'hold') continue;
+    const me = state.players[role];
+    const them = state.players[other(role)];
+    const stepKind = kind === 'creep' ? 'charge' : 'flee';
+    const to = actions[role]?.to && me.links.some((l) => l.pano === actions[role].to) ? actions[role].to : stepFor(me, them, stepKind)?.pano;
+    if (!to || !nodes[to]) continue;
+    const link = me.links.find((l) => l.pano === to);
+    next.players[role] = { ...nodeOf(nodes[to]), facing: link.heading };
+    moved[role] = kind;
+  }
+  // Slipped off and they didn't come after you: gone.
+  const escaped = {};
+  for (const role of ROLES) escaped[role] = moved[role] === 'slip' && picks[other(role)] !== 'creep';
+  for (const role of ROLES) {
+    if (!escaped[role]) next.players[role] = { ...next.players[role], facing: bearing(next.players[role], next.players[other(role)]) };
+  }
+  const nowClose = adjacent(next.players.runner, next.players.chaser, rules);
+  // Held still while they walked into reach: you get the edge.
+  let newEdge = null;
+  if (nowClose) {
+    const holder = ROLES.find((r) => picks[r] === 'hold' && picks[other(r)] === 'creep');
+    newEdge = holder || null;
+  }
+  for (const role of ROLES) {
+    const them = other(role);
+    events[role].push({
+      type: 'stalk',
+      mine: picks[role], theirs: picks[them],
+      escapedMe: escaped[role], escapedThem: escaped[them],
+      close: nowClose,
+      edge: newEdge ? (newEdge === role ? 'mine' : 'theirs') : null,
+      distance: Math.round(distance(next.players[role], next.players[them])),
+    });
+  }
+  if (escaped.runner || escaped.chaser) {
+    next.phase = 'hunt';
+    next.standoff = null;
+    next.grace = state.turn + 1;
+    for (const role of ROLES) events[role].push({ type: 'fled', who: escaped[role] && escaped[other(role)] ? 'both' : escaped[role] ? 'me' : 'them' });
+    return;
+  }
+  next.standoff = { surprise: state.standoff?.surprise || null, edge: newEdge, round: (state.standoff?.round || 1) + 1 };
 }
