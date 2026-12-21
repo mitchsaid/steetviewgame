@@ -9,7 +9,9 @@ import { storyLine } from './narration.js';
 import { figure, artUrl, artScale } from './sprite.js';
 import { $, esc, html, toast } from './dom.js';
 import { RULES } from '../engine/rules.js';
-import { hitChance, adjacent, combatAction, COMBAT_MOVES as COMBAT } from '../engine/duel.js';
+import { hitChance, adjacent, combatAction, COMBAT_MOVES as COMBAT, KNIFE_MOVES, knifeMoves } from '../engine/duel.js';
+
+const ALL_PICKS = [...COMBAT, ...KNIFE_MOVES];
 
 const ROLE_NAME = { runner: 'Runner', chaser: 'Chaser' };
 const DIR_PHRASE = { ahead: 'ahead of you', behind: 'behind you', left: 'to your left', right: 'to your right' };
@@ -154,7 +156,7 @@ export class GameScreen {
     if (this.duel) {
       const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
       senses.push(`<div class="sense hearts">You ${hearts(v.hp.me)}</div><div class="sense hearts">${esc(this.label(other(this.role)))} ${hearts(v.hp.them)}</div>`);
-      if (v.phase === 'standoff') senses.push(`<div class="sense hot">⚔️ STANDOFF · round ${v.standoffRound || 1} · ${Math.round(v.opponent.distance)} m</div>`);
+      if (v.phase === 'standoff') senses.push(`<div class="sense hot">${v.weapon === 'knife' ? (v.knifeClose ? '🔪 WITHIN REACH' : '🔪 STALKING') : '⚔️ STANDOFF'} · round ${v.standoffRound || 1} · ${Math.round(v.opponent.distance)} m</div>`);
     }
     if (this.duel && v.phase === 'standoff') {
       // shown above
@@ -178,6 +180,7 @@ export class GameScreen {
       return;
     }
     const locked = this.myAction();
+    if (this.duel && v.phase === 'standoff' && v.weapon === 'knife') return this.renderKnifeActions(el, v, locked);
     if (this.duel && v.phase === 'standoff') {
       // The four picks stay on screen. Your pick stays lit: tapping it again keeps it,
       // tapping another switches to that one.
@@ -187,7 +190,7 @@ export class GameScreen {
       const close = v.opponent ? adjacent(v.me, v.opponent) : true;
       // Like the hunt: tap a move to pick it (tap another to switch), then Lock in.
       // Once you've locked in you can still Change, until both of you are locked in.
-      const sel = locked || (this.selected && COMBAT.includes(this.selected.kind) ? this.selected : null);
+      const sel = locked || (this.selected && ALL_PICKS.includes(this.selected.kind) ? this.selected : null);
       const mine = sel?.kind;
       const hint = locked
         ? `✓ Locked in: ${describe(locked, v.me)} Waiting for ${esc(this.label(other(this.role)))}...`
@@ -275,6 +278,48 @@ export class GameScreen {
       if (a.kind !== 'move') a.facing = Math.round(this.view.getPov().heading);
       submitAction(this.transport, this.code, this.room.state.turn, this.role, a);
     };
+  }
+
+  // Knife duel standoff: stalking moves at range, blades within reach. Same pick, Lock in, Change flow.
+  renderKnifeActions(el, v, locked) {
+    const close = v.knifeClose;
+    const d = Math.round(v.opponent?.distance ?? 0);
+    const moves = close ? ['slash', 'parry', 'lunge'] : ['creep', 'hold', 'slip'];
+    const sel = locked || (this.selected && moves.includes(this.selected.kind) ? this.selected : null);
+    const mine = sel?.kind;
+    const them = esc(this.label(other(this.role)));
+    const hint = locked
+      ? `✓ Locked in: ${describe(locked, v.me)} Waiting for ${them}...`
+      : close
+        ? `Within reach! ${v.edge ? '<b>You held your ground: if you both draw blood, only yours lands.</b> ' : ''}Slash beats Lunge · Lunge beats Parry · Parry beats Slash`
+        : `${d} m apart, blades out. Creep in to close the gap, Hold to make them come to you, or Slip off while they're not following.`;
+    const sub = {
+      creep: 'one step closer',
+      hold: 'edge if they walk in',
+      slip: "gone if they don't follow",
+      slash: 'beats Lunge',
+      parry: 'beats Slash',
+      lunge: 'beats Parry',
+    };
+    const btn = (kind) => `<button class="act combat-btn ${mine === kind ? 'on' : ''}" data-combat="${kind}" ${locked ? 'disabled' : ''}>${KNIFE_LABEL[kind]}<small>${sub[kind]}</small></button>`;
+    el.innerHTML = html`<div class="hint">${hint}</div>
+      <div class="act-row combat ${locked ? 'locked-in' : ''}">${moves.map(btn).join('')}</div>
+      <div class="act-row">${locked ? '<button class="ghost" id="change">Change</button>' : `<button class="primary lock" id="lock" ${sel ? '' : 'disabled'}>Lock in</button>`}</div>`;
+    el.querySelectorAll('[data-combat]').forEach((b) => {
+      b.onclick = () => {
+        this.selected = combatAction(v.me, v.opponent, b.dataset.combat);
+        this.renderActions();
+      };
+    });
+    const lock = $('#lock', el);
+    if (lock) lock.onclick = () => this.selected && submitAction(this.transport, this.code, this.room.state.turn, this.role, { ...this.selected });
+    const change = $('#change', el);
+    if (change) {
+      change.onclick = () => {
+        this.selected = locked;
+        submitAction(this.transport, this.code, this.room.state.turn, this.role, null);
+      };
+    }
   }
 
   onPov() {
@@ -390,9 +435,12 @@ export class GameScreen {
       if (this.room.state.turn !== turn || this.room.state.status !== 'playing' || this.myAction()) return;
       // Out of time: lock in whatever you'd picked, otherwise wait facing where you look.
       if (this.duel && this.room.state.phase === 'standoff') {
-        const picked = this.selected && COMBAT.includes(this.selected.kind) ? this.selected : null;
-        toast(picked ? 'Time! Locked in your pick.' : 'Time! You froze and ducked.');
-        submitAction(this.transport, this.code, turn, this.role, picked ? { ...picked } : { kind: 'dodge' });
+        const knife = this.room.state.weapon === 'knife';
+        const allowed = knife ? knifeMoves(this.room.state) : COMBAT;
+        const picked = this.selected && allowed.includes(this.selected.kind) ? this.selected : null;
+        const fallback = knife ? allowed[0] === 'slash' ? 'parry' : 'hold' : 'dodge';
+        toast(picked ? 'Time! Locked in your pick.' : knife ? 'Time! You froze, blade up.' : 'Time! You froze and ducked.');
+        submitAction(this.transport, this.code, turn, this.role, picked ? { ...picked } : { kind: fallback });
         return;
       }
       const a = this.selected ? { ...this.selected } : { kind: 'wait' };
@@ -493,10 +541,10 @@ export class GameScreen {
     const el = $('#cutscene', this.root);
     const meRole = this.role;
     const themRole = other(this.role);
-    const label = { shoot: '🔫 SHOOT', dodge: '🤸 DODGE', charge: '💥 CHARGE', flee: '🏃 FLEE' };
+    const label = { shoot: '🔫 SHOOT', dodge: '🤸 DODGE', charge: '💥 CHARGE', flee: '🏃 FLEE', slash: '🔪 SLASH', parry: '🛡️ PARRY', lunge: '🗡️ LUNGE' };
     const outcome = cutsceneCaption(ex);
     const headline =
-      ex.hurtMe && ex.hurtThem ? 'BOTH HIT!' : ex.hurtThem ? 'HIT!' : ex.hurtMe ? 'OUCH!' : ex.fledMe ? 'ESCAPED!' : ex.fledThem ? 'THEY RAN!' : ex.closedMe || ex.closedThem ? 'CLOSING IN!' : 'MISS!';
+      ex.hurtMe && ex.hurtThem ? (ex.weapon === 'knife' ? 'BOTH CUT!' : 'BOTH HIT!') : ex.hurtThem ? (ex.weapon === 'knife' ? 'CUT!' : 'HIT!') : ex.hurtMe ? 'OUCH!' : ex.weapon === 'knife' ? 'CLASH!' : ex.fledMe ? 'ESCAPED!' : ex.fledThem ? 'THEY RAN!' : ex.closedMe || ex.closedThem ? 'CLOSING IN!' : 'MISS!';
     const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
     el.innerHTML = html`<div class="cs-bars"></div>
       <div class="cs-stage">
@@ -517,7 +565,7 @@ export class GameScreen {
         </div>
       </div>
       <div class="cs-headline ${ex.hurtThem && !ex.hurtMe ? 'good' : ex.hurtMe && !ex.hurtThem ? 'bad' : ''}">${headline}</div>
-      <div class="cs-caption">${outcome}${ex.surprise ? `<br><b>${ex.surprise === 'mine' ? 'From behind: double damage!' : 'Caught from behind: double damage!'}</b>` : ''}</div>
+      <div class="cs-caption">${outcome}${ex.edge ? `<br><b>${ex.edge === 'mine' ? 'You held your ground: your blade struck first.' : 'They held their ground: their blade struck first.'}</b>` : ''}${ex.surprise ? `<br><b>${ex.surprise === 'mine' ? 'From behind: double damage!' : 'Caught from behind: double damage!'}</b>` : ''}</div>
       <div class="cs-hint">tap to continue</div>`;
     el.classList.remove('hidden', 'play');
     void el.offsetWidth;
@@ -551,13 +599,13 @@ export class GameScreen {
     const meFalls = both || (lost && !timeout);
     const themFalls = both || (won && !timeout);
     // Standing poses only: the winner fires (or lands the tackle), everyone else squares up.
-    const stance = (pick) => (pick === 'charge' ? 'charge' : pick === 'shoot' || pick === 'dodge' ? 'shoot' : 'side');
+    const stance = (pick) => (['slash', 'lunge', 'charge'].includes(pick) ? pick : pick === 'parry' ? 'slash' : pick === 'shoot' || pick === 'dodge' ? 'shoot' : 'side');
     const mePose = stance(ex?.mine);
     const themPose = stance(ex?.theirs);
     const winnerMove = won ? ex?.mine : ex?.theirs;
     const title = both ? 'NOBODY WALKS AWAY' : timeout ? (state.winner === 'draw' ? 'DAWN. STALEMATE.' : won ? 'YOU OUTLASTED THEM' : 'THEY OUTLASTED YOU') : won ? 'YOU WALK AWAY' : 'THE STREET GOES QUIET';
     const line = finaleLine({ both, timeout, won, winnerMove, me, them, draw: state.winner === 'draw' });
-    const flash = !timeout && (ex?.mine === 'shoot' || ex?.theirs === 'shoot' || ex?.mine === 'dodge' || ex?.theirs === 'dodge');
+    const flash = !timeout && ex?.weapon !== 'knife' && (ex?.mine === 'shoot' || ex?.theirs === 'shoot' || ex?.mine === 'dodge' || ex?.theirs === 'dodge');
     const sized = (role, pose, cls) => {
       const h = figure(role, pose, cls);
       return artUrl(role, pose) ? h.replace('<img ', `<img style="--s:${artScale(role, pose).h.toFixed(3)}" `) : h;
@@ -664,6 +712,9 @@ function finaleLine({ both, timeout, won, winnerMove, me, them, draw }) {
     shoot: won ? 'One shot. It was all you needed.' : `One shot from ${them}. It was all they needed.`,
     dodge: won ? 'You hit the cobbles, rolled, and fired once from the shadows.' : `${them} hit the cobbles, rolled, and fired once from the shadows.`,
     charge: won ? 'You closed the gap before they could draw.' : `${them} was on you before you could draw.`,
+    slash: won ? 'One clean cut in the lamplight.' : `${them}'s blade flashed once in the lamplight.`,
+    lunge: won ? 'You stepped inside their guard. Quick. Quiet.' : `${them} stepped inside your guard. Quick. Quiet.`,
+    parry: won ? 'You turned their blade and answered it.' : `${them} turned your blade and answered it.`,
   };
   const tail = won ? ` ${them} doesn't get up. You turn your collar to the rain and walk.` : ' The lamp flickers. Somewhere, a dog stops barking.';
   return (how[winnerMove] || (won ? "It's over." : "It's over for you.")) + tail;
@@ -703,6 +754,17 @@ function sideLine(pick, otherPick, o, you) {
       return `${I} charged.`;
     case 'flee':
       return o.fled ? `${I} ran for it and got away.` : `${I} tried to run, but got hit.`;
+    case 'slash':
+      if (otherPick === 'parry') return `${I} slashed, but the blade was turned aside.`;
+      return o.hurtOther ? `${I} slashed and drew blood.` : `${I} slashed.`;
+    case 'parry':
+      if (otherPick === 'slash') return `${I} parried and cut back.`;
+      if (otherPick === 'lunge') return `${I} braced to parry, but the thrust came under the guard.`;
+      return `${I} held the blade up, waiting.`;
+    case 'lunge':
+      if (otherPick === 'parry') return `${I} lunged past the guard.`;
+      if (otherPick === 'slash') return `${I} lunged straight into the slash.`;
+      return o.hurtOther ? `${I} lunged and struck.` : `${I} lunged.`;
     default:
       return '';
   }
@@ -718,7 +780,21 @@ function describe(a, me) {
   if (a.kind === 'dodge') return 'Dodge!';
   if (a.kind === 'charge') return 'Charge!';
   if (a.kind === 'flee') return 'Flee!';
+  if (KNIFE_LABEL[a.kind]) return `${KNIFE_LABEL[a.kind].replace(/^\S+ /, '')}!`;
   return `Waiting, facing ${compassName(a.facing ?? 0)}`;
+}
+
+const KNIFE_LABEL = { creep: '👣 Creep in', hold: '✋ Hold', slip: '🌫️ Slip off', slash: '🔪 Slash', parry: '🛡️ Parry', lunge: '🗡️ Lunge' };
+
+// The quick card after a stalking round, from your side.
+function stalkCard(e, them) {
+  const line = {
+    creep: { creep: 'You both crept in. The gap closes.', hold: `You crept in. ${them} held their ground, waiting.`, slip: `You crept after ${them} as they slipped off.` },
+    hold: { creep: `${them} crept closer. You held still.`, hold: 'Neither of you moved. Rain drips from the gutters.', slip: `${them} slipped off while you held still.` },
+    slip: { creep: `You slipped off, but ${them} followed.`, hold: 'You slipped off.', slip: 'You both melted into the side streets.' },
+  }[e.mine]?.[e.theirs] || '';
+  const extra = e.close ? (e.edge === 'mine' ? ' <b>They walked into your reach. You have the edge.</b>' : e.edge === 'theirs' ? ' <b>You walked into their reach. They have the edge.</b>' : ' <b>Within reach: blades out.</b>') : ` ${e.distance} m between you.`;
+  return { cls: e.close ? 'hot' : 'warm', title: e.close ? 'Within reach' : 'Stalking', text: line + extra };
 }
 
 function roundTo(n, step) {
@@ -729,7 +805,10 @@ function eventCard(e, role, options = {}, duelName = null) {
   const them = duelName || ROLE_NAME[other(role)];
   if (duelName) {
     switch (e.type) {
+      case 'stalk':
+        return e.escapedMe || e.escapedThem ? null : stalkCard(e, esc(them));
       case 'start':
+        if (e.weapon === 'knife') return { cls: 'intro', long: true, title: 'Knife duel!', text: `Hunt ${esc(them)} through the streets. When you spot each other, stalk: <b>Creep in</b>, <b>Hold</b> or <b>Slip off</b>. Within reach it's blades: <b>Slash</b> beats Lunge, <b>Lunge</b> beats Parry, <b>Parry</b> beats Slash. Get behind them for a double-damage first strike.` };
         return { cls: 'intro', long: true, title: 'Duel!', text: `Hunt ${esc(them)} through the streets. When you meet, pick <b>Shoot</b> (likelier to miss from far away), <b>Dodge</b>, <b>Charge</b> (tackles only up close) or <b>Flee</b>. You can only shoot what you're facing, so get behind them for a double-damage first strike.` };
       case 'standoff':
         return {
@@ -738,6 +817,7 @@ function eventCard(e, role, options = {}, duelName = null) {
           text: `Face to face with ${esc(them)}, ${e.distance} m ${DIR_PHRASE[e.dir]}.${e.surprise === 'mine' ? ' <b>You caught them from behind: your first strike hits twice as hard!</b>' : e.surprise === 'theirs' ? ' <b>They got the drop on you. Their first strike hits twice as hard!</b>' : ''}${e.facingAway ? " You're facing away: no shooting until you turn." : ''}`,
         };
       case 'stillStandoff':
+        if (e.knife) return { cls: 'hot', title: `Blades, round ${e.round}`, text: "Still within reach. It's not over until someone is out of hearts." };
         return { cls: 'hot', title: `Standoff, round ${e.round}`, text: `Neither of you backs down. It goes on until someone is out of hearts, or you both <b>Dodge</b> to break away.` };
       case 'fled':
         if (e.who === 'me') return { cls: 'cool', title: 'You got away', text: `You're out of the standoff, with one turn to get out of sight. Keep moving.` };

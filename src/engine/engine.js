@@ -9,14 +9,14 @@
 //   { kind: 'tag',  facing: degrees }     Chaser only: stay put and try to grab the Runner
 
 import { RULES } from './rules.js';
-import { resolveDuelTurn, COMBAT_MOVES } from './duel.js';
+import { resolveDuelTurn, COMBAT_MOVES, KNIFE_MOVES, knifeMoves } from './duel.js';
 import { angleDiff, bearing, distance, offset, relativeDirection, compassName } from './geo.js';
 
 export const ROLES = ['runner', 'chaser'];
 export const other = (role) => (role === 'runner' ? 'chaser' : 'runner');
 
 /** Build the opening state from three snapped nodes. `seed` makes pings deterministic. */
-export function createGame({ runner, chaser, escape, seed = 1, pingEvery, mode = 'chase', rules = RULES }) {
+export function createGame({ runner, chaser, escape, seed = 1, pingEvery, mode = 'chase', weapon = 'gun', rules = RULES }) {
   const runnerFacing = mode === 'duel' ? bearing(runner, chaser) : bearing(runner, escape);
   const chaserFacing = bearing(chaser, runner);
   const state = {
@@ -38,18 +38,19 @@ export function createGame({ runner, chaser, escape, seed = 1, pingEvery, mode =
   };
   if (mode === 'duel') {
     state.mode = 'duel';
+    state.weapon = weapon === 'knife' ? 'knife' : 'gun';
     state.phase = 'hunt';
     state.turnLimit = rules.duel.turnLimit;
     state.hp = { runner: rules.duel.hits, chaser: rules.duel.hits };
-    state.events = { runner: [{ type: 'start', role: 'runner', mode: 'duel' }], chaser: [{ type: 'start', role: 'chaser', mode: 'duel' }] };
+    state.events = { runner: [{ type: 'start', role: 'runner', mode: 'duel', weapon: state.weapon }], chaser: [{ type: 'start', role: 'chaser', mode: 'duel', weapon: state.weapon }] };
   }
   return state;
 }
 
 /** Pano ids whose node data the resolver needs before it can resolve these actions. */
 export function nodesNeeded(actions) {
-  // Moves, plus a Charge or Flee in a duel standoff, which step to a neighbouring spot.
-  return ROLES.map((r) => actions[r]).filter((a) => a && a.to && ['move', 'charge', 'flee'].includes(a.kind)).map((a) => a.to);
+  // Moves, plus the standoff moves that step to a neighbouring spot.
+  return ROLES.map((r) => actions[r]).filter((a) => a && a.to && ['move', 'charge', 'flee', 'creep', 'slip'].includes(a.kind)).map((a) => a.to);
 }
 
 /** Is this a legal action for `role` in `state`? */
@@ -57,10 +58,11 @@ export function isValidAction(state, role, action) {
   if (!action || !state.players[role]) return false;
   if (state.mode === 'duel') {
     if (state.phase === 'standoff') {
+      if (state.weapon === 'knife') return knifeMoves(state).includes(action.kind);
       if (action.kind === 'shoot' && state.standoff?.cantShoot?.[role]) return false; // facing away
       return COMBAT_MOVES.includes(action.kind);
     }
-    if (action.kind === 'tag' || COMBAT_MOVES.includes(action.kind)) return false;
+    if (action.kind === 'tag' || COMBAT_MOVES.includes(action.kind) || KNIFE_MOVES.includes(action.kind)) return false;
   }
   if (action.kind === 'move') return state.players[role].links.some((l) => l.pano === action.to);
   if (action.kind === 'wait') return true;
@@ -214,6 +216,9 @@ export function viewFor(state, role) {
     view.hp = { me: state.hp?.[role] ?? 0, them: state.hp?.[other(role)] ?? 0 };
     view.escape = null;
     view.escapeDistance = null;
+    view.weapon = state.weapon || 'gun';
+    view.knifeClose = state.weapon === 'knife' && state.phase === 'standoff' ? knifeMoves(state)[0] === 'slash' : null;
+    view.edge = state.standoff?.edge === role;
     view.standoffRound = state.phase === 'standoff' ? state.standoff?.round || 1 : null;
     view.canShoot = state.phase !== 'standoff' || !state.standoff?.cantShoot?.[role];
     // In a standoff you're face to face.

@@ -196,7 +196,7 @@ input { font: inherit; }
 .needle i { width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-bottom: 24px solid #fff; margin-top: -4px; }
 .story { margin-top: 14px; font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 17px; color: #f3e6c4; }
 .toast { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
-.modes { grid-template-columns: repeat(2, 1fr); }
+.modes { grid-template-columns: repeat(3, 1fr); }
 .sense.hearts { background: rgba(20, 18, 31, 0.85); font-weight: 700; }
 .combat { gap: 10px; }
 .combat-btn { min-width: 104px; padding: 12px 16px; font-size: 18px; }

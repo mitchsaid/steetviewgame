@@ -8,13 +8,23 @@ import { SIZES } from '../art/sizes.js';
 const ART = import.meta.glob('../art/*.webp', { eager: true, query: '?url', import: 'default' });
 const STANDING = 300; // px height of a standing figure in the art
 
+// Knife poses fall back to the closest gun-sheet pose until their own art exists.
+const STAND_IN = { slash: 'charge', lunge: 'charge', parry: 'side', creep: 'side', hold: 'front', slip: 'flee', 'knife-ready': 'front' };
+
+function artKey(role, pose) {
+  if (ART[`../art/${role}-${pose}.webp`]) return `${role}-${pose}`;
+  if (STAND_IN[pose] && ART[`../art/${role}-${STAND_IN[pose]}.webp`]) return `${role}-${STAND_IN[pose]}`;
+  return null;
+}
+
 export function artUrl(role, pose) {
-  return ART[`../art/${role}-${pose}.webp`] || null;
+  const k = artKey(role, pose);
+  return k ? ART[`../art/${k}.webp`] : null;
 }
 
 /** Size of the art for a pose, relative to a standing figure (height 1). */
 export function artScale(role, pose) {
-  const [w, h] = SIZES[`${role}-${pose}`] || [STANDING * 0.5, STANDING];
+  const [w, h] = SIZES[artKey(role, pose)] || [STANDING * 0.5, STANDING];
   return { w: w / STANDING, h: h / STANDING };
 }
 
@@ -117,7 +127,7 @@ export function renderSprite(layer, view, pov) {
   }
   let { pose, flip } = poseOf(opponent, me);
   // Face to face in a duel standoff: they've drawn on you.
-  if (view.phase === 'standoff' && pose === 'front') pose = 'aim';
+  if (view.phase === 'standoff' && pose === 'front') pose = view.weapon === 'knife' ? 'knife-ready' : 'aim';
   const oppRole = view.role === 'runner' ? 'chaser' : 'runner';
   const sc = artUrl(oppRole, pose) ? artScale(oppRole, pose) : { w: 60 / 175, h: 1 };
   const width = p.height * sc.w;

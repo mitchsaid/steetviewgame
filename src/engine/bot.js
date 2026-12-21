@@ -110,10 +110,31 @@ function runnerPlan(v, memory, rand) {
 const COUNTER = { charge: 'shoot', dodge: 'charge', shoot: 'dodge', flee: 'shoot' }; // what beats the key
 
 function duelPick(v, memory, rand) {
+  if (v.weapon === 'knife') return combatAction(v.me, v.opponent, knifeChoice(v, memory, rand));
   let kind = duelChoice(v, memory, rand);
   // Facing away: can't shoot, so pick between the others (dodge is safest against a shot).
   if (kind === 'shoot' && v.canShoot === false) kind = rand() < 0.6 ? 'dodge' : 'charge';
   return combatAction(v.me, v.opponent, kind);
+}
+
+const BLADE_COUNTER = { slash: 'parry', parry: 'lunge', lunge: 'slash' };
+
+function knifeChoice(v, memory, rand) {
+  const r = rand();
+  const low = v.hp?.me === 1 && v.hp?.them > 1;
+  if (!v.knifeClose) {
+    if (low) return r < 0.5 ? 'slip' : r < 0.8 ? 'hold' : 'creep';
+    return r < 0.45 ? 'creep' : r < 0.8 ? 'hold' : 'slip';
+  }
+  memory.blades ??= { slash: 0, parry: 0, lunge: 0 };
+  for (const e of v.events) if (e.type === 'exchange' && e.weapon === 'knife' && memory.lastBlade !== `${v.turn}`) memory.blades[e.theirs] = (memory.blades[e.theirs] || 0) + 1;
+  memory.lastBlade = `${v.turn}`;
+  const total = memory.blades.slash + memory.blades.parry + memory.blades.lunge;
+  if (total >= 2 && rand() < 0.5) {
+    const favourite = Object.keys(memory.blades).sort((a, b) => memory.blades[b] - memory.blades[a])[0];
+    return BLADE_COUNTER[favourite];
+  }
+  return r < 0.36 ? 'slash' : r < 0.68 ? 'lunge' : 'parry';
 }
 
 // Reads your habits: counters your most common pick some of the time, otherwise
