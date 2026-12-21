@@ -46,6 +46,7 @@ export class GameScreen {
       <div class="reveal hidden" id="reveal"></div>
       <div class="cutscene hidden" id="cutscene"></div>
       <div class="end hidden" id="end"></div>
+      <div class="finale hidden" id="finale"></div>
     </div>`;
     this.view = this.world.createView($('#pano', this.root));
     this.mini = this.world.createMiniMap($('#minimap', this.root));
@@ -445,7 +446,8 @@ export class GameScreen {
 
   showReveal(events, then) {
     const ex = events.find((e) => e.type === 'exchange');
-    if (ex && !this.cutsceneShown?.has(this.room.state.turn)) {
+    const finalBlow = this.duel && events.some((e) => e.type === 'gameOver');
+    if (ex && !finalBlow && !this.cutsceneShown?.has(this.room.state.turn)) {
       (this.cutsceneShown ??= new Set()).add(this.room.state.turn);
       return this.showCutscene(ex, () => this.showReveal(events, then));
     }
@@ -530,7 +532,69 @@ export class GameScreen {
     el.onclick = close;
   }
 
+  // ---------- Duel finale ----------
+
+  // The last blow, played out as its own noir scene before the results card.
+  showFinale(state, then) {
+    const el = $('#finale', this.root);
+    const ev = state.events?.[this.role] || [];
+    const ex = ev.find((e) => e.type === 'exchange') || null;
+    const meRole = this.role;
+    const themRole = other(this.role);
+    const me = esc(this.label(meRole));
+    const them = esc(this.label(themRole));
+    const won = state.winner === meRole;
+    const lost = state.winner === themRole;
+    const both = state.reason === 'bothDown';
+    const timeout = state.reason === 'timeout';
+    // Who falls, and what each is doing in the final frame.
+    const meFalls = both || (lost && !timeout);
+    const themFalls = both || (won && !timeout);
+    // Standing poses only: the winner fires (or lands the tackle), everyone else squares up.
+    const stance = (pick) => (pick === 'charge' ? 'charge' : pick === 'shoot' || pick === 'dodge' ? 'shoot' : 'side');
+    const mePose = stance(ex?.mine);
+    const themPose = stance(ex?.theirs);
+    const winnerMove = won ? ex?.mine : ex?.theirs;
+    const title = both ? 'NOBODY WALKS AWAY' : timeout ? (state.winner === 'draw' ? 'DAWN. STALEMATE.' : won ? 'YOU OUTLASTED THEM' : 'THEY OUTLASTED YOU') : won ? 'YOU WALK AWAY' : 'THE STREET GOES QUIET';
+    const line = finaleLine({ both, timeout, won, winnerMove, me, them, draw: state.winner === 'draw' });
+    const flash = !timeout && (ex?.mine === 'shoot' || ex?.theirs === 'shoot' || ex?.mine === 'dodge' || ex?.theirs === 'dodge');
+    const sized = (role, pose, cls) => {
+      const h = figure(role, pose, cls);
+      return artUrl(role, pose) ? h.replace('<img ', `<img style="--s:${artScale(role, pose).h.toFixed(3)}" `) : h;
+    };
+    const fig = (role, pose, falls, flip) => {
+      const body = falls ? `${sized(role, pose, 'pose-main')}${artUrl(role, 'hit') ? sized(role, 'hit', 'pose-hit') : ''}` : sized(role, pose, 'pose-main');
+      return `<div class="fn-fig ${flip ? 'right' : 'left'} ${falls ? 'falls' : 'stands'}"><div class="fn-body ${flip ? 'cs-flip' : ''}">${body}</div></div>`;
+    };
+    el.innerHTML = html`<div class="fn-sky"></div><div class="fn-lamp"></div><div class="fn-rain"></div><div class="fn-rain far"></div>
+      <div class="fn-stage">
+        ${fig(meRole, mePose, meFalls, false)}
+        ${fig(themRole, themPose, themFalls, true)}
+      </div>
+      <div class="fn-ground"></div>
+      ${flash ? '<div class="fn-flash"></div>' : ''}
+      <div class="fn-grain"></div><div class="fn-bars"></div>
+      <div class="fn-text">
+        <div class="fn-title ${won ? 'won' : lost ? 'lost' : ''}">${title}</div>
+        <div class="fn-line">${line}</div>
+        <div class="fn-stats">${me} ${'♥'.repeat(state.hp?.[meRole] ?? 0) || '✝'} &nbsp;·&nbsp; ${them} ${'♥'.repeat(state.hp?.[themRole] ?? 0) || '✝'} &nbsp;·&nbsp; turn ${state.turn}</div>
+        <div class="fn-hint">tap to continue</div>
+      </div>`;
+    el.classList.remove('hidden', 'play');
+    void el.offsetWidth;
+    el.classList.add('play');
+    el.onclick = () => {
+      el.onclick = null;
+      el.classList.add('hidden');
+      then?.();
+    };
+  }
+
   showEnd(state) {
+    if (this.duel && !this.finaleShown) {
+      this.finaleShown = true;
+      return this.showFinale(state, () => this.showEnd(state));
+    }
     const youWon = state.winner === this.role;
     const titles = {
       escaped: youWon ? 'You escaped!' : 'They got away!',
@@ -587,6 +651,22 @@ export class GameScreen {
 
 function xrayOn() {
   return localStorage.getItem('sc:xray') === '1';
+}
+
+// One noir line for the end of a duel, from your side.
+function finaleLine({ both, timeout, won, winnerMove, me, them, draw }) {
+  if (both) return 'Two shots in the dark, a heartbeat apart. The rain washes the street clean.';
+  if (timeout) {
+    if (draw) return 'The sun comes up on two tired gunmen. Neither of them blinked.';
+    return won ? `${them} slips away into the morning crowd, bleeding. You'll find them again.` : `You slip away into the morning crowd, bleeding. ${them} won't forget you.`;
+  }
+  const how = {
+    shoot: won ? 'One shot. It was all you needed.' : `One shot from ${them}. It was all they needed.`,
+    dodge: won ? 'You hit the cobbles, rolled, and fired once from the shadows.' : `${them} hit the cobbles, rolled, and fired once from the shadows.`,
+    charge: won ? 'You closed the gap before they could draw.' : `${them} was on you before you could draw.`,
+  };
+  const tail = won ? ` ${them} doesn't get up. You turn your collar to the rain and walk.` : ' The lamp flickers. Somewhere, a dog stops barking.';
+  return (how[winnerMove] || (won ? "It's over." : "It's over for you.")) + tail;
 }
 
 // A duellist in the close-up: their move's pose, swapping to the hit pose on impact if they're hurt.

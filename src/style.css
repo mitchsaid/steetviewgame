@@ -276,3 +276,50 @@ input { font: inherit; }
 @keyframes dmgUp { 15% { opacity: 1; transform: translateY(0) scale(1.3); } 70% { opacity: 1; } to { opacity: 0; transform: translateY(-40px); } }
 .combat-btn.on:disabled { opacity: 1; }
 .combat .combat-btn.on { border-color: var(--warm); background: rgba(255, 193, 69, 0.35); }
+
+/* ---------- Duel finale: the last blow as its own noir scene ---------- */
+.finale { position: absolute; inset: 0; z-index: 40; overflow: hidden; background: #050505; cursor: pointer; filter: grayscale(1) contrast(1.15); }
+.fn-sky { position: absolute; inset: 0; background: linear-gradient(#0b0b0b 0%, #1d1d1d 53%, #0a0a0a 54%, #000 100%); }
+.fn-lamp { position: absolute; left: 50%; top: -10%; width: 90vw; height: 90vh; transform: translateX(-50%); background: radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06) 45%, transparent 70%); }
+.finale.play .fn-lamp { animation: flicker 4s 2.6s steps(1) infinite; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 3% { opacity: 0.4; } 5% { opacity: 1; } 41% { opacity: 0.6; } 42% { opacity: 1; } }
+.fn-ground { position: absolute; left: 0; right: 0; bottom: 0; height: 46vh; background: radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.16), transparent 60%), linear-gradient(#141414, #000); }
+.fn-rain { position: absolute; inset: -20% 0 0; background: repeating-linear-gradient(100deg, transparent 0 14px, rgba(255, 255, 255, 0.16) 14px 15px, transparent 15px 38px); background-size: 100% 220px; opacity: 0.55; animation: rain 0.45s linear infinite; }
+.fn-rain.far { opacity: 0.3; background-size: 100% 140px; animation-duration: 0.7s; filter: blur(1px); }
+@keyframes rain { to { background-position: -40px 220px; } }
+.fn-stage { position: absolute; left: 0; right: 0; top: 16vh; height: 38vh; display: flex; justify-content: center; align-items: flex-end; gap: clamp(50px, 14vw, 240px); z-index: 2; }
+.finale.play .fn-stage { animation: dolly 8s ease-out both; }
+@keyframes dolly { from { transform: scale(0.94); } to { transform: scale(1.06); } }
+.fn-fig { position: relative; height: 100%; display: flex; align-items: flex-end; opacity: 0; }
+.finale.play .fn-fig { animation: fadeIn 0.9s 0.4s both; }
+@keyframes fadeIn { to { opacity: 1; } }
+.fn-body { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 100%; }
+.fn-body .fig { height: calc(var(--s, 1) * 34vh); width: auto; filter: drop-shadow(0 18px 20px #000) drop-shadow(0 0 2px rgba(255, 255, 255, 0.5)); }
+.fn-body svg.fig, .fn-body svg { height: 40vh; width: auto; }
+.fn-body .pose-hit { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); opacity: 0; }
+.finale.play .falls .pose-hit { animation: swapIn 0.01s 1.5s forwards; }
+.finale.play .falls .pose-main { animation: swapOut 0.01s 1.5s forwards; }
+.finale.play .left.falls .fn-body { animation: fallL 1.6s 1.7s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
+.finale.play .right.falls .fn-body { animation: fallR 1.6s 1.7s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
+@keyframes fallL { 30% { transform: rotate(-12deg); } to { transform: translate(6vw, 2vh) rotate(-84deg); opacity: 0.85; } }
+@keyframes fallR { 30% { transform: scaleX(-1) rotate(-12deg); } to { transform: scaleX(-1) translate(6vw, 2vh) rotate(-84deg); opacity: 0.85; } }
+.fn-flash { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 3; pointer-events: none; }
+.finale.play .fn-flash { animation: bang 0.9s 1.4s ease-out both; }
+@keyframes bang { 0% { opacity: 0; } 8% { opacity: 0.95; } 100% { opacity: 0; } }
+.fn-grain { position: absolute; inset: -50%; z-index: 4; pointer-events: none; opacity: 0.16; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); animation: grain 0.5s steps(4) infinite; }
+@keyframes grain { 25% { transform: translate(-3%, 2%); } 50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -1%); } }
+.fn-bars::before, .fn-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 13vh; background: #000; z-index: 5; }
+.fn-bars::before { top: 0; }
+.fn-bars::after { bottom: 0; }
+.finale.play .fn-bars::before { animation: barTop 0.8s ease-out both; }
+.finale.play .fn-bars::after { animation: barBottom 0.8s ease-out both; }
+.fn-text { position: absolute; left: 0; right: 0; bottom: 14.5vh; z-index: 6; text-align: center; padding: 0 24px; }
+.fn-title { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; font-size: clamp(28px, 5.4vw, 64px); letter-spacing: 0.12em; color: #f2f2f2; text-shadow: 0 4px 30px #000; opacity: 0; }
+.finale.play .fn-title { animation: titleIn 1.4s 2.9s ease-out both; }
+@keyframes titleIn { from { opacity: 0; letter-spacing: 0.5em; filter: blur(8px); } to { opacity: 1; } }
+.fn-line { margin: 10px auto 0; max-width: 760px; font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: clamp(16px, 2.4vw, 22px); color: #cfcfcf; opacity: 0; }
+.finale.play .fn-line { animation: fadeUp 1s 4.1s both; }
+.fn-stats { margin-top: 12px; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: #8a8a8a; opacity: 0; }
+.finale.play .fn-stats { animation: fadeUp 0.8s 5s both; }
+.fn-hint { margin-top: 10px; font-size: 12px; color: #6d6d6d; opacity: 0; }
+.finale.play .fn-hint { animation: fadeUp 0.8s 5.6s both; }
