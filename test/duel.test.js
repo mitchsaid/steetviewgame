@@ -192,6 +192,24 @@ describe('duel', () => {
       expect(s.winner).toBe('chaser');
     });
 
+    it('breaking away is free against a parry, costs a cut against a swing', () => {
+      let s = step(knife([0, 0], [0, 1]), wait, faceSouth); // 10 m: within reach
+      expect(viewFor(s, 'runner').knifeClose).toBe(true);
+      expect(isValidAction(s, 'runner', { kind: 'break' })).toBe(true);
+      const clean = step(s, act(s, 'runner', 'break'), { kind: 'parry' });
+      expect(clean.hp).toEqual({ runner: 3, chaser: 3 });
+      expect(clean.phase).toBe('hunt');
+      expect(clean.events.runner.find((e) => e.type === 'fled').who).toBe('me');
+      const cut = step(s, act(s, 'runner', 'break'), { kind: 'lunge' });
+      expect(cut.hp).toEqual({ runner: 2, chaser: 3 });
+      expect(cut.players.runner.pano).not.toBe(W.id(0, 0)); // still got a step away
+      expect(cut.phase).toBe('standoff');
+      expect(viewFor(cut, 'runner').knifeClose).toBe(false); // back to stalking
+      const both = step(s, act(s, 'runner', 'break'), act(s, 'chaser', 'break'));
+      expect(both.phase).toBe('hunt');
+      expect(both.events.runner.find((e) => e.type === 'fled').who).toBe('both');
+    });
+
     it('slipping off escapes unless they follow', () => {
       const s = step(knife([0, 0], [0, 4]), wait, faceSouth);
       const away = step(s, act(s, 'runner', 'slip'), { kind: 'hold' });

@@ -117,7 +117,7 @@ function duelPick(v, memory, rand) {
   return combatAction(v.me, v.opponent, kind);
 }
 
-const BLADE_COUNTER = { slash: 'parry', parry: 'lunge', lunge: 'slash' };
+const BLADE_COUNTER = { slash: 'parry', parry: 'lunge', lunge: 'slash', break: 'slash' };
 
 function knifeChoice(v, memory, rand) {
   const r = rand();
@@ -126,6 +126,8 @@ function knifeChoice(v, memory, rand) {
     if (low) return r < 0.5 ? 'slip' : r < 0.8 ? 'hold' : 'creep';
     return r < 0.45 ? 'creep' : r < 0.8 ? 'hold' : 'slip';
   }
+  // Losing the knife fight: sometimes try to break away (risky if they swing).
+  if ((v.hp?.me < v.hp?.them && rand() < 0.3) || rand() < 0.07) return 'break';
   memory.blades ??= { slash: 0, parry: 0, lunge: 0 };
   for (const e of v.events) if (e.type === 'exchange' && e.weapon === 'knife' && memory.lastBlade !== `${v.turn}`) memory.blades[e.theirs] = (memory.blades[e.theirs] || 0) + 1;
   memory.lastBlade = `${v.turn}`;

@@ -9,7 +9,7 @@ const ART = import.meta.glob('../art/*.webp', { eager: true, query: '?url', impo
 const STANDING = 300; // px height of a standing figure in the art
 
 // Knife poses fall back to the closest gun-sheet pose until their own art exists.
-const STAND_IN = { slash: 'charge', lunge: 'charge', parry: 'side', creep: 'side', hold: 'front', slip: 'flee', 'knife-ready': 'front', 'knife-hit': 'hit' };
+const STAND_IN = { slash: 'charge', lunge: 'charge', parry: 'side', creep: 'side', hold: 'front', slip: 'flee', 'knife-ready': 'front', 'knife-hit': 'hit', break: 'slip' };
 
 function artKey(role, pose) {
   if (ART[`../art/${role}-${pose}.webp`]) return `${role}-${pose}`;
