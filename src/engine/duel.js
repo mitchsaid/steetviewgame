@@ -29,7 +29,7 @@ export const COMBAT_MOVES = ['shoot', 'dodge', 'charge', 'flee'];
 
 // Knife duel: at range you stalk (creep in / hold / slip off); up close it's blades.
 export const STALK_MOVES = ['creep', 'hold', 'slip'];
-export const BLADE_MOVES = ['slash', 'parry', 'lunge'];
+export const BLADE_MOVES = ['slash', 'parry', 'lunge', 'break'];
 export const KNIFE_MOVES = [...STALK_MOVES, ...BLADE_MOVES];
 
 /** The moves on offer in a knife standoff right now: blades within reach, stalking otherwise. */
@@ -71,8 +71,8 @@ export function adjacent(a, b, rules = RULES) {
 
 /** The action to submit for a standoff pick (Charge and Flee carry the spot they step to). */
 export function combatAction(me, them, kind) {
-  if (!['charge', 'flee', 'creep', 'slip'].includes(kind)) return { kind };
-  const l = them ? stepFor(me, them, kind === 'creep' ? 'charge' : kind === 'slip' ? 'flee' : kind) : null;
+  if (!['charge', 'flee', 'creep', 'slip', 'break'].includes(kind)) return { kind };
+  const l = them ? stepFor(me, them, kind === 'creep' ? 'charge' : kind === 'slip' || kind === 'break' ? 'flee' : kind) : null;
   return l ? { kind, to: l.pano } : { kind };
 }
 
@@ -268,20 +268,42 @@ function resolveKnifeStandoff(state, next, actions, nodes, events, rules) {
   const edge = state.standoff?.edge || null;
 
   if (close) {
-    const [toR, toC] = BLADES[picks.runner][picks.chaser];
-    let dealt = { runner: toC, chaser: toR }; // damage each role deals
+    // Break away: you deal nothing; a Slash or Lunge still catches you as you go.
+    const breaks = { runner: picks.runner === 'break', chaser: picks.chaser === 'break' };
+    let dealt;
+    if (breaks.runner || breaks.chaser) {
+      const cuts = (att) => !breaks[att] && breaks[other(att)] && (picks[att] === 'slash' || picks[att] === 'lunge');
+      dealt = { runner: cuts('runner') ? 1 : 0, chaser: cuts('chaser') ? 1 : 0 };
+    } else {
+      const [toR, toC] = BLADES[picks.runner][picks.chaser];
+      dealt = { runner: toC, chaser: toR }; // damage each role deals
+    }
     // Held your ground as they walked in: if you'd both draw blood, only yours lands.
     if (edge && dealt.runner && dealt.chaser) dealt = { ...dealt, [other(edge)]: 0 };
     for (const role of ROLES) if (dealt[role] && surprise === role) dealt[role] = 2;
     const hurt = { runner: dealt.chaser, chaser: dealt.runner };
     next.hp = { runner: Math.max(0, state.hp.runner - hurt.runner), chaser: Math.max(0, state.hp.chaser - hurt.chaser) };
+    // Whoever breaks away steps one spot back, cut or not.
+    const brokeOff = {};
     for (const role of ROLES) {
-      next.players[role] = { ...next.players[role], facing: bearing(next.players[role], next.players[other(role)]) };
+      if (!breaks[role]) continue;
+      const me = state.players[role];
+      const to = actions[role]?.to && me.links.some((l) => l.pano === actions[role].to) ? actions[role].to : stepFor(me, state.players[other(role)], 'flee')?.pano;
+      if (!to || !nodes[to]) continue;
+      const link = me.links.find((l) => l.pano === to);
+      next.players[role] = { ...nodeOf(nodes[to]), facing: link.heading };
+      brokeOff[role] = true;
+    }
+    // Clean getaway: you broke off unhurt (they parried, or you both ran).
+    const clean = { runner: brokeOff.runner && !hurt.runner, chaser: brokeOff.chaser && !hurt.chaser };
+    for (const role of ROLES) {
+      if (!clean[role]) next.players[role] = { ...next.players[role], facing: bearing(next.players[role], next.players[other(role)]) };
     }
     for (const role of ROLES) {
       const them = other(role);
       events[role].push({
         type: 'exchange', weapon: 'knife',
+        fledMe: !!clean[role], fledThem: !!clean[them],
         mine: picks[role], theirs: picks[them],
         hurtMe: hurt[role], hurtThem: hurt[them],
         hpMe: next.hp[role], hpThem: next.hp[them],
@@ -294,7 +316,11 @@ function resolveKnifeStandoff(state, next, actions, nodes, events, rules) {
     if (next.hp.runner === 0 && next.hp.chaser === 0) finish(next, 'draw', 'bothDown');
     else if (next.hp.runner === 0) finish(next, 'chaser', 'shotDown');
     else if (next.hp.chaser === 0) finish(next, 'runner', 'shotDown');
-    else {
+    else if (clean.runner || clean.chaser) {
+      next.phase = 'hunt';
+      next.grace = state.turn + 1;
+      for (const role of ROLES) events[role].push({ type: 'fled', who: clean[role] && clean[other(role)] ? 'both' : clean[role] ? 'me' : 'them' });
+    } else {
       next.standoff = { surprise: null, edge: null, round: (state.standoff?.round || 1) + 1 };
       for (const role of ROLES) events[role].push({ type: 'stillStandoff', round: next.standoff.round, knife: true });
     }

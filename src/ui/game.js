@@ -284,14 +284,14 @@ export class GameScreen {
   renderKnifeActions(el, v, locked) {
     const close = v.knifeClose;
     const d = Math.round(v.opponent?.distance ?? 0);
-    const moves = close ? ['slash', 'parry', 'lunge'] : ['creep', 'hold', 'slip'];
+    const moves = close ? ['slash', 'parry', 'lunge', 'break'] : ['creep', 'hold', 'slip'];
     const sel = locked || (this.selected && moves.includes(this.selected.kind) ? this.selected : null);
     const mine = sel?.kind;
     const them = esc(this.label(other(this.role)));
     const hint = locked
       ? `✓ Locked in: ${describe(locked, v.me)} Waiting for ${them}...`
       : close
-        ? `Within reach! ${v.edge ? '<b>You held your ground: if you both draw blood, only yours lands.</b> ' : ''}Slash beats Lunge · Lunge beats Parry · Parry beats Slash`
+        ? `Within reach! ${v.edge ? '<b>You held your ground: if you both draw blood, only yours lands.</b> ' : ''}Slash beats Lunge · Lunge beats Parry · Parry beats Slash · Break away to run (a Slash or Lunge still cuts you)`
         : `${d} m apart, blades out. Creep in to close the gap, Hold to make them come to you, or Slip off while they're not following.`;
     const sub = {
       creep: 'one step closer',
@@ -300,6 +300,7 @@ export class GameScreen {
       slash: 'beats Lunge',
       parry: 'beats Slash',
       lunge: 'beats Parry',
+      break: 'free if they Parry',
     };
     const btn = (kind) => `<button class="act combat-btn ${mine === kind ? 'on' : ''}" data-combat="${kind}" ${locked ? 'disabled' : ''}>${KNIFE_LABEL[kind]}<small>${sub[kind]}</small></button>`;
     el.innerHTML = html`<div class="hint">${hint}</div>
@@ -541,10 +542,10 @@ export class GameScreen {
     const el = $('#cutscene', this.root);
     const meRole = this.role;
     const themRole = other(this.role);
-    const label = { shoot: '🔫 SHOOT', dodge: '🤸 DODGE', charge: '💥 CHARGE', flee: '🏃 FLEE', slash: '🔪 SLASH', parry: '🛡️ PARRY', lunge: '🗡️ LUNGE' };
+    const label = { shoot: '🔫 SHOOT', dodge: '🤸 DODGE', charge: '💥 CHARGE', flee: '🏃 FLEE', slash: '🔪 SLASH', parry: '🛡️ PARRY', lunge: '🗡️ LUNGE', break: '🏃 BREAK AWAY' };
     const outcome = cutsceneCaption(ex);
     const headline =
-      ex.hurtMe && ex.hurtThem ? (ex.weapon === 'knife' ? 'BOTH CUT!' : 'BOTH HIT!') : ex.hurtThem ? (ex.weapon === 'knife' ? 'CUT!' : 'HIT!') : ex.hurtMe ? 'OUCH!' : ex.weapon === 'knife' ? 'CLASH!' : ex.fledMe ? 'ESCAPED!' : ex.fledThem ? 'THEY RAN!' : ex.closedMe || ex.closedThem ? 'CLOSING IN!' : 'MISS!';
+      ex.hurtMe && ex.hurtThem ? (ex.weapon === 'knife' ? 'BOTH CUT!' : 'BOTH HIT!') : ex.hurtThem ? (ex.weapon === 'knife' ? 'CUT!' : 'HIT!') : ex.hurtMe ? 'OUCH!' : ex.fledMe ? 'ESCAPED!' : ex.fledThem ? 'THEY RAN!' : ex.weapon === 'knife' ? 'CLASH!' : ex.closedMe || ex.closedThem ? 'CLOSING IN!' : 'MISS!';
     const hearts = (n) => '❤️'.repeat(n) + '🖤'.repeat(Math.max(0, RULES.duel.hits - n));
     el.innerHTML = html`<div class="cs-bars"></div>
       <div class="cs-stage">
@@ -761,14 +762,19 @@ function sideLine(pick, otherPick, o, you) {
       return `${I} charged.`;
     case 'flee':
       return o.fled ? `${I} ran for it and got away.` : `${I} tried to run, but got hit.`;
+    case 'break':
+      return o.fled ? `${I} broke away and vanished down the street.` : `${I} broke away, but took a cut going.`;
     case 'slash':
+      if (otherPick === 'break') return o.hurtOther ? `${I} slashed at the retreating back.` : `${I} slashed.`;
       if (otherPick === 'parry') return `${I} slashed, but the blade was turned aside.`;
       return o.hurtOther ? `${I} slashed and drew blood.` : `${I} slashed.`;
     case 'parry':
+      if (otherPick === 'break') return `${I} braced to parry, and watched ${them} go.`;
       if (otherPick === 'slash') return `${I} parried and cut back.`;
       if (otherPick === 'lunge') return `${I} braced to parry, but the thrust came under the guard.`;
       return `${I} held the blade up, waiting.`;
     case 'lunge':
+      if (otherPick === 'break') return o.hurtOther ? `${I} lunged after them and caught them.` : `${I} lunged.`;
       if (otherPick === 'parry') return `${I} lunged past the guard.`;
       if (otherPick === 'slash') return `${I} lunged straight into the slash.`;
       return o.hurtOther ? `${I} lunged and struck.` : `${I} lunged.`;
@@ -791,7 +797,7 @@ function describe(a, me) {
   return `Waiting, facing ${compassName(a.facing ?? 0)}`;
 }
 
-const KNIFE_LABEL = { creep: '👣 Creep in', hold: '✋ Hold', slip: '🌫️ Slip off', slash: '🔪 Slash', parry: '🛡️ Parry', lunge: '🗡️ Lunge' };
+const KNIFE_LABEL = { creep: '👣 Creep in', hold: '✋ Hold', slip: '🌫️ Slip off', slash: '🔪 Slash', parry: '🛡️ Parry', lunge: '🗡️ Lunge', break: '🏃 Break away' };
 
 // The quick card after a stalking round, from your side.
 function stalkCard(e, them) {

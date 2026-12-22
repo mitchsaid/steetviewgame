@@ -57,7 +57,7 @@ Pick **⚔️ Duel** on the home screen (it works in solo too). Both players hun
 - **Hold:** stay put. If they walk into reach while you wait, you get the edge: when you'd both draw blood next round, only your blade lands.
 - **Slip off:** step one spot away. If they didn't creep after you, you're out of the standoff and back to hunting.
 
-Once you're on the same spot or the next one, it's blades: **Slash** beats Lunge, **Lunge** beats Parry, **Parry** beats Slash. Slash against Slash or Lunge against Lunge cuts you both. Three cuts and you're out. Until the knife art is made, the knife poses borrow the closest gun-sheet poses.
+Once you're on the same spot or the next one, it's blades: **Slash** beats Lunge, **Lunge** beats Parry, **Parry** beats Slash. Slash against Slash or Lunge against Lunge cuts you both. Or **Break away**: against a Parry you get away clean (back to hunting); against a Slash or Lunge you take a cut but still get a step away, back to stalking. If you both break away, you split up. Three cuts and you're out. Until the knife art is made, the knife poses borrow the closest gun-sheet poses.
 - Three hits and you're out. After 40 turns, whoever has more health left wins.
 - Every 4 turns, a radar sweep gives both of you a rough fix on the other.
 

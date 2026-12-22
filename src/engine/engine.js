@@ -50,7 +50,7 @@ export function createGame({ runner, chaser, escape, seed = 1, pingEvery, mode =
 /** Pano ids whose node data the resolver needs before it can resolve these actions. */
 export function nodesNeeded(actions) {
   // Moves, plus the standoff moves that step to a neighbouring spot.
-  return ROLES.map((r) => actions[r]).filter((a) => a && a.to && ['move', 'charge', 'flee', 'creep', 'slip'].includes(a.kind)).map((a) => a.to);
+  return ROLES.map((r) => actions[r]).filter((a) => a && a.to && ['move', 'charge', 'flee', 'creep', 'slip', 'break'].includes(a.kind)).map((a) => a.to);
 }
 
 /** Is this a legal action for `role` in `state`? */
@@ -217,7 +217,7 @@ export function viewFor(state, role) {
     view.escape = null;
     view.escapeDistance = null;
     view.weapon = state.weapon || 'gun';
-    view.knifeClose = state.weapon === 'knife' && state.phase === 'standoff' ? knifeMoves(state)[0] === 'slash' : null;
+    view.knifeClose = state.weapon === 'knife' && state.phase === 'standoff' ? knifeMoves(state).includes('slash') : null;
     view.edge = state.standoff?.edge === role;
     view.standoffRound = state.phase === 'standoff' ? state.standoff?.round || 1 : null;
     view.canShoot = state.phase !== 'standoff' || !state.standoff?.cantShoot?.[role];
